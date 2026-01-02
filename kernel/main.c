@@ -27,6 +27,7 @@ main()
     binit();         // buffer cache
     iinit();         // inode table
     fileinit();      // file table
+    vfs_init();      //史方荣改的：初始化 VFS 层
     virtio_disk_init(); // emulated hard disk
     userinit();      // first user process
     __sync_synchronize();

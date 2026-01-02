@@ -6,8 +6,10 @@
 #include "proc.h"
 #include "defs.h"
 #include "elf.h"
+#include "vfs.h" //史方荣改的：改用 VFS 执行
+#include "fs.h"  //史方荣改的：DIRSIZ
 
-static int loadseg(pde_t *, uint64, struct inode *, uint, uint);
+static int loadseg(pde_t *, uint64, struct vnode *, uint, uint);
 
 // map ELF permissions to PTE permission bits.
 int flags2perm(int flags)
@@ -30,35 +32,44 @@ kexec(char *path, char **argv)
   int i, off;
   uint64 argc, sz = 0, sp, ustack[MAXARG], stackbase;
   struct elfhdr elf;
-  struct inode *ip;
+  struct vnode *vn;
   struct proghdr ph;
   pagetable_t pagetable = 0, oldpagetable;
   struct proc *p = myproc();
 
   begin_op();
-
-  // Open the executable file.
-  if((ip = namei(path)) == 0){
+  char namebuf[DIRSIZ];
+  if(vfs_namex(path, 0, namebuf, &vn) < 0){
     end_op();
     return -1;
   }
-  ilock(ip);
+  printf("kexec: vfs_namex ok path=%s vn=%p ops=%p\n", path, vn, vn->ops); //史方荣改的
+  struct stat st;
+  printf("kexec: getattr fn=%p\n", vn->ops->getattr); //史方荣改的
+  vn->ops->getattr(vn, &st);
+  printf("kexec: getattr type=%d size=%d\n", st.type, (int)st.size); //史方荣改的
 
   // Read the ELF header.
-  if(readi(ip, 0, (uint64)&elf, 0, sizeof(elf)) != sizeof(elf))
+  if(vn->ops->readat(vn, 0, (uint64)&elf, 0, sizeof(elf)) != sizeof(elf)){
+    printf("kexec: read elf header failed\n"); //史方荣改的
     goto bad;
+  }
 
   // Is this really an ELF file?
-  if(elf.magic != ELF_MAGIC)
+  if(elf.magic != ELF_MAGIC){
+    printf("kexec: bad magic 0x%x\n", elf.magic); //史方荣改的
     goto bad;
+  }
 
   if((pagetable = proc_pagetable(p)) == 0)
     goto bad;
 
   // Load program into memory.
   for(i=0, off=elf.phoff; i<elf.phnum; i++, off+=sizeof(ph)){
-    if(readi(ip, 0, (uint64)&ph, off, sizeof(ph)) != sizeof(ph))
+    if(vn->ops->readat(vn, 0, (uint64)&ph, off, sizeof(ph)) != sizeof(ph)){
+      printf("kexec: read ph fail i=%d\n", i); //史方荣改的
       goto bad;
+    }
     if(ph.type != ELF_PROG_LOAD)
       continue;
     if(ph.memsz < ph.filesz)
@@ -71,12 +82,14 @@ kexec(char *path, char **argv)
     if((sz1 = uvmalloc(pagetable, sz, ph.vaddr + ph.memsz, flags2perm(ph.flags))) == 0)
       goto bad;
     sz = sz1;
-    if(loadseg(pagetable, ph.vaddr, ip, ph.off, ph.filesz) < 0)
+    if(loadseg(pagetable, ph.vaddr, vn, ph.off, ph.filesz) < 0){
+      printf("kexec: loadseg fail i=%d\n", i); //史方荣改的
       goto bad;
+    }
   }
-  iunlockput(ip);
+  vput(vn);
   end_op();
-  ip = 0;
+  vn = 0;
 
   p = myproc();
   uint64 oldsz = p->sz;
@@ -140,8 +153,8 @@ kexec(char *path, char **argv)
  bad:
   if(pagetable)
     proc_freepagetable(pagetable, sz);
-  if(ip){
-    iunlockput(ip);
+  if(vn){
+    vput(vn);
     end_op();
   }
   return -1;
@@ -152,7 +165,7 @@ kexec(char *path, char **argv)
 // and the pages from va to va+sz must already be mapped.
 // Returns 0 on success, -1 on failure.
 static int
-loadseg(pagetable_t pagetable, uint64 va, struct inode *ip, uint offset, uint sz)
+loadseg(pagetable_t pagetable, uint64 va, struct vnode *vn, uint offset, uint sz)
 {
   uint i, n;
   uint64 pa;
@@ -165,7 +178,7 @@ loadseg(pagetable_t pagetable, uint64 va, struct inode *ip, uint offset, uint sz
       n = sz - i;
     else
       n = PGSIZE;
-    if(readi(ip, 0, (uint64)pa, offset+i, n) != n)
+    if(vn->ops->readat(vn, 0, (uint64)pa, offset+i, n) != n)
       return -1;
   }
   

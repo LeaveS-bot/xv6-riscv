@@ -1,10 +1,15 @@
+#include "fs.h"  //史方荣改的：需要 NDIRECT/struct inode 定义
+#include "vfs.h" //史方荣改的：引入 VFS 接口
+struct vnode; 
+struct vops; //史方荣改的：前向声明
+
 struct file {
   enum { FD_NONE, FD_PIPE, FD_INODE, FD_DEVICE } type;
   int ref; // reference count
   char readable;
   char writable;
   struct pipe *pipe; // FD_PIPE
-  struct inode *ip;  // FD_INODE and FD_DEVICE
+  struct vnode *vn; //史方荣改的：用 vnode 代替 inode
   uint off;          // FD_INODE
   short major;       // FD_DEVICE
 };

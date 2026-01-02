@@ -40,6 +40,7 @@ int             dirlink(struct inode*, char*, uint);
 struct inode*   dirlookup(struct inode*, char*, uint*);
 struct inode*   ialloc(uint, short);
 struct inode*   idup(struct inode*);
+struct inode*   iget(uint, uint); //史方荣改的：导出 iget
 void            iinit();
 void            ilock(struct inode*);
 void            iput(struct inode*);
@@ -183,3 +184,11 @@ void            virtio_disk_intr(void);
 
 // number of elements in fixed-size array
 #define NELEM(x) (sizeof(x)/sizeof((x)[0]))
+
+
+//sfr 新加的部分 --vfs+fat32
+struct vnode;
+struct vops; //史方荣改的：VFS 操作表前向声明
+void vfs_init(void); int vfs_namex(char *path, int nameiparent, char *name, struct vnode **out); void vfs_set_root(struct vnode *v); void vref(struct vnode *v); void vput(struct vnode *v); struct vnode *vget(struct vops *ops, void *priv, int type, int dev);
+struct vnode *xv6_mount_root(void);
+int fat32_mount(int dev, struct vnode **root_out);

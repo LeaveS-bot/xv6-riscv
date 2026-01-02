@@ -20,6 +20,8 @@
 #include "fs.h"
 #include "buf.h"
 #include "file.h"
+#include "vfs.h"    //史方荣改的：VFS 根切换
+#include "fat32.h"  //史方荣改的：FAT32 挂载尝试
 
 #define min(a, b) ((a) < (b) ? (a) : (b))
 // there should be one superblock per disk device, but we run with
@@ -40,11 +42,24 @@ readsb(int dev, struct superblock *sb)
 // Init fs
 void
 fsinit(int dev) {
+  struct vnode *root = 0;
+
+  // 先尝试挂载 FAT32，成功则直接作为根文件系统。 //史方荣改的
+  if(fat32_mount(dev, &root) == 0){
+    vfs_set_root(root);
+    printf("fsinit: mounted FAT32 as root\n");
+    return;
+  }
+
+  // 否则退回到原有 xv6fs。 //史方荣改的
   readsb(dev, &sb);
   if(sb.magic != FSMAGIC)
     panic("invalid file system");
   initlog(dev, &sb);
   ireclaim(dev);
+  extern struct vnode *xv6_mount_root(void);
+  vfs_set_root(xv6_mount_root());
+  printf("fsinit: mounted xv6fs as root\n"); //史方荣改的
 }
 
 // Zero a block.
@@ -190,7 +205,7 @@ iinit()
   }
 }
 
-static struct inode* iget(uint dev, uint inum);
+struct inode* iget(uint dev, uint inum);
 
 // Allocate an inode on device dev.
 // Mark it as allocated by  giving it type type.
@@ -244,7 +259,7 @@ iupdate(struct inode *ip)
 // Find the inode with number inum on device dev
 // and return the in-memory copy. Does not lock
 // the inode and does not read it from disk.
-static struct inode*
+struct inode*
 iget(uint dev, uint inum)
 {
   struct inode *ip, *empty;
@@ -296,8 +311,10 @@ ilock(struct inode *ip)
   struct buf *bp;
   struct dinode *dip;
 
-  if(ip == 0 || ip->ref < 1)
+  if(ip == 0 || ip->ref < 1){
+    printf("ilock panic ip=%p ref=%d inum=%d dev=%d\n", ip, ip ? ip->ref : -1, ip ? ip->inum : -1, ip ? ip->dev : -1); //史方荣改的：调试
     panic("ilock");
+  }
 
   acquiresleep(&ip->lock);
 
@@ -484,6 +501,8 @@ stati(struct inode *ip, struct stat *st)
   st->ino = ip->inum;
   st->type = ip->type;
   st->nlink = ip->nlink;
+   st->major = ip->major; //史方荣改的：补充主次设备号
+  st->minor = ip->minor; //史方荣改的
   st->size = ip->size;
 }
 
@@ -679,7 +698,9 @@ namex(char *path, int nameiparent, char *name)
   if(*path == '/')
     ip = iget(ROOTDEV, ROOTINO);
   else
-    ip = idup(myproc()->cwd);
+    ip = myproc()->cwd && myproc()->cwd->priv ? idup((struct inode *)myproc()->cwd->priv) : 0; //史方荣改的：cwd 为 vnode，取其私有 inode
+  if(ip == 0)
+    return 0; //史方荣改的：防止空指针
 
   while((path = skipelem(path, name)) != 0){
     ilock(ip);

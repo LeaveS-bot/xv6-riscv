@@ -5,6 +5,7 @@
 #include "spinlock.h"
 #include "proc.h"
 #include "defs.h"
+#include "vfs.h" //史方荣改的：引入 VFS 接口
 
 struct cpu cpus[NCPU];
 
@@ -169,6 +170,7 @@ freeproc(struct proc *p)
   p->killed = 0;
   p->xstate = 0;
   p->state = UNUSED;
+  p->cwd = 0; //史方荣改的
 }
 
 // Create a user page table for a given process, with no user memory,
@@ -224,7 +226,7 @@ userinit(void)
   p = allocproc();
   initproc = p;
   
-  p->cwd = namei("/");
+  p->cwd = 0; // 将在首个 forkret 里指向 VFS 根 //史方荣改的
 
   p->state = RUNNABLE;
 
@@ -286,7 +288,9 @@ kfork(void)
   for(i = 0; i < NOFILE; i++)
     if(p->ofile[i])
       np->ofile[i] = filedup(p->ofile[i]);
-  np->cwd = idup(p->cwd);
+  np->cwd = p->cwd; //史方荣改的：继承 vnode cwd
+  if(np->cwd)
+    vref(np->cwd); //史方荣改的
 
   safestrcpy(np->name, p->name, sizeof(p->name));
 
@@ -341,7 +345,8 @@ kexit(int status)
   }
 
   begin_op();
-  iput(p->cwd);
+  if(p->cwd)
+    vput(p->cwd); //史方荣改的
   end_op();
   p->cwd = 0;
 
@@ -517,6 +522,11 @@ forkret(void)
     // regular process (e.g., because it calls sleep), and thus cannot
     // be run from main().
     fsinit(ROOTDEV);
+    // 确保 initproc 拥有有效的 cwd
+    if(p->cwd == 0 && vfs_root){ //史方荣改的：初始化 cwd 指向 VFS 根
+      vref(vfs_root); //史方荣改的
+      p->cwd = vfs_root; //史方荣改的
+    }
 
     first = 0;
     // ensure other cores see first=0.
@@ -524,7 +534,9 @@ forkret(void)
 
     // We can invoke kexec() now that file system is initialized.
     // Put the return value (argc) of kexec into a0.
+    printf("forkret: kexec /init begin\n"); //史方荣改的：调试输出
     p->trapframe->a0 = kexec("/init", (char *[]){ "/init", 0 });
+    printf("forkret: kexec /init ret=%ld\n", p->trapframe->a0); //史方荣改的：调试输出
     if (p->trapframe->a0 == -1) {
       panic("exec");
     }

@@ -24,11 +24,21 @@ OBJS = \
   $K/sleeplock.o \
   $K/file.o \
   $K/pipe.o \
+  $K/vfs.o \
+  $K/vfs_xv6.o \
+  $K/fat32.o \
   $K/exec.o \
   $K/sysfile.o \
   $K/kernelvec.o \
   $K/plic.o \
   $K/virtio_disk.o
+
+#史方荣加的
+#$K/vfs.o \
+ #$K/vfs_xv6.o \
+ #$K/fat32.o \
+
+
 
 # riscv64-unknown-elf- or riscv64-linux-gnu-
 # perhaps in /opt/riscv/bin
@@ -147,13 +157,20 @@ UPROGS=\
 fs.img: mkfs/mkfs README $(UPROGS)
 	mkfs/mkfs fs.img README $(UPROGS)
 
+# 史方荣改的：FAT32 镜像生成工具与目标（只读挂载测试用）
+mkfat32/mkfat32: mkfat32/mkfat32.c
+	gcc -O2 -o mkfat32/mkfat32 mkfat32/mkfat32.c
+
+fs_fat32.img: mkfat32/mkfat32 $(UPROGS)
+	./mkfat32/mkfat32 fs_fat32.img user/_init:init user/_sh:sh
+
 -include kernel/*.d user/*.d
 
 clean: 
 	rm -f *.tex *.dvi *.idx *.aux *.log *.ind *.ilg \
 	*/*.o */*.d */*.asm */*.sym \
-	$K/kernel fs.img \
-	mkfs/mkfs .gdbinit \
+	$K/kernel fs.img fs_fat32.img \
+	mkfs/mkfs mkfat32/mkfat32 .gdbinit \
         $U/usys.S \
 	$(UPROGS)
 
@@ -172,8 +189,17 @@ QEMUOPTS += -global virtio-mmio.force-legacy=false
 QEMUOPTS += -drive file=fs.img,if=none,format=raw,id=x0
 QEMUOPTS += -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0
 
+# 史方荣改的：FAT32 镜像启动参数
+QEMUOPTS_F32 = -machine virt -bios none -kernel $K/kernel -m 128M -smp $(CPUS) -nographic
+QEMUOPTS_F32 += -global virtio-mmio.force-legacy=false
+QEMUOPTS_F32 += -drive file=fs_fat32.img,if=none,format=raw,id=x0
+QEMUOPTS_F32 += -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0
+
 qemu: check-qemu-version $K/kernel fs.img
 	$(QEMU) $(QEMUOPTS)
+
+qemu-f32: check-qemu-version $K/kernel fs_fat32.img
+	$(QEMU) $(QEMUOPTS_F32)
 
 .gdbinit: .gdbinit.tmpl-riscv
 	sed "s/:1234/:$(GDBPORT)/" < $^ > $@

@@ -7,6 +7,7 @@
 #include "defs.h"
 #include "param.h"
 #include "fs.h"
+#include "vfs.h" //史方荣改的：引入 VFS 接口
 #include "spinlock.h"
 #include "sleeplock.h"
 #include "file.h"
@@ -35,6 +36,7 @@ filealloc(void)
   for(f = ftable.file; f < ftable.file + NFILE; f++){
     if(f->ref == 0){
       f->ref = 1;
+      f->vn = 0; //史方荣改的：初始化 vnode 指针
       release(&ftable.lock);
       return f;
     }
@@ -71,13 +73,15 @@ fileclose(struct file *f)
   ff = *f;
   f->ref = 0;
   f->type = FD_NONE;
+  f->vn = 0; //史方荣改的
+  f->off = 0; //史方荣改的
   release(&ftable.lock);
 
   if(ff.type == FD_PIPE){
     pipeclose(ff.pipe, ff.writable);
   } else if(ff.type == FD_INODE || ff.type == FD_DEVICE){
     begin_op();
-    iput(ff.ip);
+    vput(ff.vn); //史方荣改的：释放 vnode
     end_op();
   }
 }
@@ -91,9 +95,7 @@ filestat(struct file *f, uint64 addr)
   struct stat st;
   
   if(f->type == FD_INODE || f->type == FD_DEVICE){
-    ilock(f->ip);
-    stati(f->ip, &st);
-    iunlock(f->ip);
+    f->vn->ops->getattr(f->vn, &st); //史方荣改的：通过 vnode 获取 stat
     if(copyout(p->pagetable, addr, (char *)&st, sizeof(st)) < 0)
       return -1;
     return 0;
@@ -118,10 +120,8 @@ fileread(struct file *f, uint64 addr, int n)
       return -1;
     r = devsw[f->major].read(1, addr, n);
   } else if(f->type == FD_INODE){
-    ilock(f->ip);
-    if((r = readi(f->ip, 1, addr, f->off, n)) > 0)
+    if((r = f->vn->ops->readat(f->vn, 1, addr, f->off, n)) > 0) //史方荣改的：走 vnode read
       f->off += r;
-    iunlock(f->ip);
   } else {
     panic("fileread");
   }
@@ -150,7 +150,7 @@ filewrite(struct file *f, uint64 addr, int n)
     // the maximum log transaction size, including
     // i-node, indirect block, allocation blocks,
     // and 2 blocks of slop for non-aligned writes.
-    int max = ((MAXOPBLOCKS-1-1-2) / 2) * BSIZE;
+     int max = ((MAXOPBLOCKS-1-1-2) / 2) * BSIZE;
     int i = 0;
     while(i < n){
       int n1 = n - i;
@@ -158,10 +158,8 @@ filewrite(struct file *f, uint64 addr, int n)
         n1 = max;
 
       begin_op();
-      ilock(f->ip);
-      if ((r = writei(f->ip, 1, addr + i, f->off, n1)) > 0)
+      if ((r = f->vn->ops->writeat(f->vn, 1, addr + i, f->off, n1)) > 0) //史方荣改的：走 vnode write
         f->off += r;
-      iunlock(f->ip);
       end_op();
 
       if(r != n1){
@@ -177,4 +175,3 @@ filewrite(struct file *f, uint64 addr, int n)
 
   return ret;
 }
-
