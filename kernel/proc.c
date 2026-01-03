@@ -534,9 +534,7 @@ forkret(void)
 
     // We can invoke kexec() now that file system is initialized.
     // Put the return value (argc) of kexec into a0.
-    printf("forkret: kexec /init begin\n"); //史方荣改的：调试输出
     p->trapframe->a0 = kexec("/init", (char *[]){ "/init", 0 });
-    printf("forkret: kexec /init ret=%ld\n", p->trapframe->a0); //史方荣改的：调试输出
     if (p->trapframe->a0 == -1) {
       panic("exec");
     }

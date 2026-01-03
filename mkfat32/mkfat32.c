@@ -106,9 +106,9 @@ static void write_bpb(int fd) {
   b->fat_size32 = fat_sectors;
   b->flags = 0;
   b->version = 0;
-  b->root_cluster = 2;
-  b->fsinfo = 1;
-  b->bk_boot = 6;
+  b->root_cluster = 2;   // 根目录 cluster
+  b->fsinfo = 1;         // FSInfo 扇区
+  b->bk_boot = 6;        // 备份引导扇区
   b->drive = 0x80;
   b->nt_flags = 0;
   b->sig = 0x29;
@@ -192,14 +192,21 @@ int main(int argc, char **argv){
   // 预分配镜像大小
   if(ftruncate(fd, (off_t)TOTAL_SECTORS * SECTOR_SIZE) != 0) die("ftruncate");
 
-  // 计算 FAT 大小和数据区起始
-  // 粗略估算：假设 FAT 覆盖足够 cluster，迭代一次即可。
-  uint32_t data_sectors = TOTAL_SECTORS - RESERVED_SECTORS - 512; // 初始估算 FAT 512 扇区
-  cluster_count = data_sectors / SPC;
-  fat_sectors = (cluster_count + 2) * 4 / SECTOR_SIZE + 1;
-  data_sectors = TOTAL_SECTORS - RESERVED_SECTORS - fat_sectors;
-  cluster_count = data_sectors / SPC;
+  // 计算 FAT 大小和数据区起始（迭代收敛，确保簇计数一致）
   fat_start = RESERVED_SECTORS;
+  fat_sectors = 1;
+  while(1){
+    uint32_t data_sectors = TOTAL_SECTORS - RESERVED_SECTORS - fat_sectors;
+    uint32_t clcnt = data_sectors / SPC;
+    uint32_t need_fat = (clcnt + 2) * 4 / SECTOR_SIZE;
+    if((clcnt + 2) * 4 % SECTOR_SIZE)
+      need_fat++;
+    if(need_fat == fat_sectors){
+      cluster_count = clcnt;
+      break;
+    }
+    fat_sectors = need_fat;
+  }
   data_start = RESERVED_SECTORS + fat_sectors;
   if(data_start % 2){ // 确保数据区起始对齐到 1024B 块，便于 BSIZE=1024 的 bread //史方荣改的
     fat_sectors++;

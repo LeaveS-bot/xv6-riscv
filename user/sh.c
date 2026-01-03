@@ -54,6 +54,31 @@ void panic(char*);
 struct cmd *parsecmd(char*);
 void runcmd(struct cmd*) __attribute__((noreturn));
 
+// 史方荣改的：简单安全的拷贝/拼接
+static void
+strncpy_local(char *dst, const char *src, int n)
+{
+  int i = 0;
+  for(; i < n-1 && src[i]; i++)
+    dst[i] = src[i];
+  if(n > 0)
+    dst[i] = 0;
+}
+
+static void
+strncat_local(char *dst, const char *src, int n)
+{
+  int len = strlen(dst);
+  if(len >= n-1)
+    return;
+  int i = 0;
+  while(len + i < n-1 && src[i]){
+    dst[len + i] = src[i];
+    i++;
+  }
+  dst[len + i] = 0;
+}
+
 // Execute cmd.  Never returns.
 void
 runcmd(struct cmd *cmd)
@@ -76,7 +101,29 @@ runcmd(struct cmd *cmd)
     ecmd = (struct execcmd*)cmd;
     if(ecmd->argv[0] == 0)
       exit(1);
-    exec(ecmd->argv[0], ecmd->argv);
+    // 史方荣改的：简单 PATH 搜索，尝试当前目录与根目录
+    if(strchr(ecmd->argv[0], '/')){
+      exec(ecmd->argv[0], ecmd->argv);
+    } else {
+      static char buf[128];
+      const char *paths[] = {"", "/", 0};
+      for(int i = 0; paths[i]; i++){
+        if(paths[i][0] == 0){
+          exec(ecmd->argv[0], ecmd->argv);
+        } else {
+          int lenp = strlen(paths[i]);
+          int lenn = strlen(ecmd->argv[0]);
+          if(lenp + 1 + lenn + 1 > sizeof(buf))
+            continue;
+          strcpy(buf, paths[i]);
+          char *p = buf + lenp;
+          if(lenp == 0 || paths[i][lenp-1] != '/')
+            *p++ = '/';
+          strcpy(p, ecmd->argv[0]);
+          exec(buf, ecmd->argv);
+        }
+      }
+    }
     fprintf(2, "exec %s failed\n", ecmd->argv[0]);
     break;
 
@@ -131,10 +178,24 @@ runcmd(struct cmd *cmd)
   exit(0);
 }
 
+// 史方荣改的：全局提示路径
+static char cwd_prompt[128] = "/";
+
 int
 getcmd(char *buf, int nbuf)
 {
-  write(2, "$ ", 2);
+  // 史方荣改的：提示符包含当前路径
+  static char prompt[128];
+  int len = strlen(cwd_prompt);
+  if(len + 2 < sizeof(prompt)){
+    strcpy(prompt, cwd_prompt);
+    prompt[len] = '$';
+    prompt[len+1] = ' ';
+    prompt[len+2] = 0;
+    write(2, prompt, strlen(prompt));
+  } else {
+    write(2, "$ ", 2);
+  }
   memset(buf, 0, nbuf);
   gets(buf, nbuf);
   if(buf[0] == 0) // EOF
@@ -147,6 +208,7 @@ main(void)
 {
   static char buf[100];
   int fd;
+  static char cwd[128] = "/"; //史方荣改的：维护当前路径
 
   // Ensure that three file descriptors are open.
   while((fd = open("console", O_RDWR)) >= 0){
@@ -168,6 +230,64 @@ main(void)
       cmd[strlen(cmd)-1] = 0;  // chop \n
       if(chdir(cmd+3) < 0)
         fprintf(2, "cannot cd %s\n", cmd+3);
+      else {
+        // 史方荣改的：更新提示路径
+        // 简单规范化：仅在 cd 成功后依据输入更新 cwd 字符串
+        char newpath[128];
+        char *arg = cmd+3;
+        if(arg[0] == '/'){
+          strncpy_local(newpath, arg, sizeof(newpath));
+        } else {
+          // 拼接当前目录与相对路径
+          int len = strlen(cwd);
+          strncpy_local(newpath, cwd, sizeof(newpath));
+          if(len > 1 && newpath[len-1] != '/'){
+            if(len+1 < sizeof(newpath))
+              newpath[len++] = '/';
+            newpath[len] = 0;
+          }
+          strncat_local(newpath, arg, sizeof(newpath));
+        }
+        // 规范化 newpath（处理 . 和 ..）
+        char norm[128];
+        int np = 0;
+        for(int i = 0; newpath[i] && np < (int)sizeof(norm)-1; ){
+          // 跳过多余斜杠
+          while(newpath[i] == '/') i++;
+          if(newpath[i] == 0) break;
+          // 取下一个组件
+          char comp[64];
+          int cp = 0;
+          while(newpath[i] && newpath[i] != '/' && cp < (int)sizeof(comp)-1){
+            comp[cp++] = newpath[i++];
+          }
+          comp[cp] = 0;
+          if(strcmp(comp, ".") == 0){
+            continue;
+          } else if(strcmp(comp, "..") == 0){
+            // 回退
+            if(np > 1){
+              np--; // 去掉尾部斜杠
+              while(np > 0 && norm[np-1] != '/')
+                np--;
+            }
+          } else {
+            if(np == 0)
+              norm[np++] = '/';
+            if(np < (int)sizeof(norm)-1){
+              strncpy_local(norm + np, comp, sizeof(norm) - np);
+              np += strlen(comp);
+            }
+            if(np < (int)sizeof(norm)-1)
+              norm[np++] = '/';
+          }
+        }
+        if(np == 0) { norm[np++] = '/'; }
+        norm[np] = 0;
+        strncpy_local(cwd, norm, sizeof(cwd));
+        // 更新提示串
+        strncpy_local(cwd_prompt, cwd, sizeof(cwd_prompt));
+      }
     } else {
       if(fork1() == 0)
         runcmd(parsecmd(cmd));

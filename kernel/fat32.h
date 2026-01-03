@@ -33,6 +33,16 @@ struct fat_bpb {
   uchar  type_label[8];
 } __attribute__((packed));
 
+struct fat_fsinfo {
+  uint lead_sig;
+  uchar reserved1[480];
+  uint struc_sig;
+  uint free_count;
+  uint next_free;
+  uchar reserved2[12];
+  uint trail_sig;
+} __attribute__((packed));
+
 struct fat_dirent {
   uchar name[11];
   uchar attr;

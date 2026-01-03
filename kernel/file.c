@@ -120,7 +120,10 @@ fileread(struct file *f, uint64 addr, int n)
       return -1;
     r = devsw[f->major].read(1, addr, n);
   } else if(f->type == FD_INODE){
-    if((r = f->vn->ops->readat(f->vn, 1, addr, f->off, n)) > 0) //史方荣改的：走 vnode read
+    if(f->vn->type == T_DIR && f->vn->ops->readdir){ //史方荣改的：目录用 readdir
+      if((r = f->vn->ops->readdir(f->vn, 1, addr, f->off, n)) > 0)
+        f->off += r;
+    } else if((r = f->vn->ops->readat(f->vn, 1, addr, f->off, n)) > 0) //史方荣改的：普通文件 read
       f->off += r;
   } else {
     panic("fileread");
@@ -146,6 +149,8 @@ filewrite(struct file *f, uint64 addr, int n)
       return -1;
     ret = devsw[f->major].write(1, addr, n);
   } else if(f->type == FD_INODE){
+    if(f->vn->type == T_DIR) //史方荣改的：不允许写目录
+      return -1;
     // write a few blocks at a time to avoid exceeding
     // the maximum log transaction size, including
     // i-node, indirect block, allocation blocks,

@@ -43,21 +43,16 @@ kexec(char *path, char **argv)
     end_op();
     return -1;
   }
-  printf("kexec: vfs_namex ok path=%s vn=%p ops=%p\n", path, vn, vn->ops); //史方荣改的
   struct stat st;
-  printf("kexec: getattr fn=%p\n", vn->ops->getattr); //史方荣改的
   vn->ops->getattr(vn, &st);
-  printf("kexec: getattr type=%d size=%d\n", st.type, (int)st.size); //史方荣改的
 
   // Read the ELF header.
   if(vn->ops->readat(vn, 0, (uint64)&elf, 0, sizeof(elf)) != sizeof(elf)){
-    printf("kexec: read elf header failed\n"); //史方荣改的
     goto bad;
   }
 
   // Is this really an ELF file?
   if(elf.magic != ELF_MAGIC){
-    printf("kexec: bad magic 0x%x\n", elf.magic); //史方荣改的
     goto bad;
   }
 
@@ -67,7 +62,6 @@ kexec(char *path, char **argv)
   // Load program into memory.
   for(i=0, off=elf.phoff; i<elf.phnum; i++, off+=sizeof(ph)){
     if(vn->ops->readat(vn, 0, (uint64)&ph, off, sizeof(ph)) != sizeof(ph)){
-      printf("kexec: read ph fail i=%d\n", i); //史方荣改的
       goto bad;
     }
     if(ph.type != ELF_PROG_LOAD)
@@ -83,7 +77,6 @@ kexec(char *path, char **argv)
       goto bad;
     sz = sz1;
     if(loadseg(pagetable, ph.vaddr, vn, ph.off, ph.filesz) < 0){
-      printf("kexec: loadseg fail i=%d\n", i); //史方荣改的
       goto bad;
     }
   }

@@ -39,6 +39,7 @@ struct logheader {
 
 struct log {
   struct spinlock lock;
+  int disabled;    //史方荣改的：允许禁用日志以支持非 xv6fs
   int start;
   int outstanding; // how many FS sys calls are executing.
   int committing;  // in commit(), please wait.
@@ -57,9 +58,18 @@ initlog(int dev, struct superblock *sb)
     panic("initlog: too big logheader");
 
   initlock(&log.lock, "log");
+  log.disabled = 0; //史方荣改的：启用日志
   log.start = sb->logstart;
   log.dev = dev;
   recover_from_log();
+}
+
+// 史方荣改的：禁用日志（用于 FAT32 根挂载）
+void
+initlog_disabled(void)
+{
+  initlock(&log.lock, "log");
+  log.disabled = 1;
 }
 
 // Copy committed blocks from log to their home location
@@ -127,6 +137,8 @@ recover_from_log(void)
 void
 begin_op(void)
 {
+  if(log.disabled) //史方荣改的：日志关闭时直接返回
+    return;
   acquire(&log.lock);
   while(1){
     if(log.committing){
@@ -147,6 +159,8 @@ begin_op(void)
 void
 end_op(void)
 {
+  if(log.disabled) //史方荣改的：日志关闭时直接返回
+    return;
   int do_commit = 0;
 
   acquire(&log.lock);
@@ -215,6 +229,8 @@ commit()
 void
 log_write(struct buf *b)
 {
+  if(log.disabled) //史方荣改的：日志关闭时直接写回
+    return;
   int i;
 
   acquire(&log.lock);
@@ -234,4 +250,3 @@ log_write(struct buf *b)
   }
   release(&log.lock);
 }
-

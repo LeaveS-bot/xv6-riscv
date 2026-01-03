@@ -168,22 +168,16 @@ create(char *path, short type, short major, short minor)
   struct vnode *dp, *vn; //史方荣改的：vnode 版本 create
 
   if(vfs_namex(path, 1, name, &dp) < 0){
-    if(myproc()->pid == 1)
-      printf("create: vfs_namex failed path=%s\n", path); //史方荣改的
     return 0;
   }
 
   if(dp->ops->create == 0){
     vput(dp);
-    if(myproc()->pid == 1)
-      printf("create: no create op path=%s\n", path); //史方荣改的
     return 0;
   }
 
   if(dp->ops->create(dp, name, type, major, minor, &vn) < 0){
     vput(dp);
-    if(myproc()->pid == 1)
-      printf("create: create op failed path=%s name=%s\n", path, name); //史方荣改的
     return 0;
   }
 
@@ -207,21 +201,15 @@ sys_open(void)
     return -1;
 
   begin_op();
-  if(myproc()->pid == 1) //史方荣改的：调试 init 阶段打开
-    printf("sys_open pid1 path=%s omode=%d\n", path, omode);
 
   if(omode & O_CREATE){ //史方荣改的：通过 VFS create
     if(vfs_namex(path, 1, name, &dp) < 0){
       end_op();
-      if(myproc()->pid == 1)
-        printf("sys_open pid1 create vfs_namex fail\n"); //史方荣改的
       return -1;
     }
     if(dp->ops->create == 0 || dp->ops->create(dp, name, T_FILE, 0, 0, &vn) < 0){
       vput(dp);
       end_op();
-      if(myproc()->pid == 1)
-        printf("sys_open pid1 create dp->create fail\n"); //史方荣改的
       return -1;
     }
     vput(dp);
@@ -241,12 +229,9 @@ sys_open(void)
         f->writable = 1;
         f->vn = 0;
         end_op();
-        printf("sys_open pid1 virtual console fd=%d\n", fd); //史方荣改的
         return fd;
       }
       end_op();
-      if(myproc()->pid == 1)
-        printf("sys_open pid1 lookup fail\n"); //史方荣改的
       return -1;
     }
     if(vn->type == T_DIR && omode != O_RDONLY){
@@ -287,9 +272,6 @@ sys_open(void)
 
   end_op();
 
-  if(myproc()->pid == 1 && path[0]=='c' && path[1]=='o' && path[2]=='n') //史方荣改的：调试 console 打开结果
-    printf("sys_open pid1 console ret fd=%d\n", fd);
-
   return fd;
 }
 
@@ -323,11 +305,7 @@ sys_mknod(void)
     end_op();
     return -1;
   }
-  if(myproc()->pid == 1) //史方荣改的：调试 init 阶段创建节点
-    printf("sys_mknod pid1 path=%s major=%d minor=%d\n", path, major, minor);
   if((vn = create(path, T_DEVICE, major, minor)) == 0){ //史方荣改的
-    if(myproc()->pid == 1)
-      printf("sys_mknod pid1 create failed\n");
     end_op();
     return -1;
   }

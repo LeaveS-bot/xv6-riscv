@@ -63,6 +63,7 @@ void            kinit(void);
 
 // log.c
 void            initlog(int, struct superblock*);
+void            initlog_disabled(void); //史方荣改的：禁用日志
 void            log_write(struct buf*);
 void            begin_op(void);
 void            end_op(void);

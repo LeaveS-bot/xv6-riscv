@@ -162,7 +162,14 @@ mkfat32/mkfat32: mkfat32/mkfat32.c
 	gcc -O2 -o mkfat32/mkfat32 mkfat32/mkfat32.c
 
 fs_fat32.img: mkfat32/mkfat32 $(UPROGS)
-	./mkfat32/mkfat32 fs_fat32.img user/_init:init user/_sh:sh
+	./mkfat32/mkfat32 fs_fat32.img \
+		user/_init:init \
+		user/_sh:sh \
+		user/_ls:ls \
+		user/_mkdir:mkdir \
+		user/_echo:echo \
+		user/_cat:cat \
+		user/_rm:rm
 
 -include kernel/*.d user/*.d
 
