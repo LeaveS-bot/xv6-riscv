@@ -25,10 +25,12 @@ main()
     plicinit();      // set up interrupt controller
     plicinithart();  // ask PLIC for device interrupts
     binit();         // buffer cache
+    pagecache_init(); //史方荣改的：初始化页面缓存
     iinit();         // inode table
     fileinit();      // file table
     vfs_init();      //史方荣改的：初始化 VFS 层
     virtio_disk_init(); // emulated hard disk
+    cowinit();       // COW refcounts
     userinit();      // first user process
     __sync_synchronize();
     started = 1;

@@ -23,15 +23,58 @@
 #include "fs.h"
 #include "buf.h"
 
+// Hash-bucket optimized buffer cache: LRU free list + hash table.
+// Maintains original sleeplock semantics for callers.
 struct {
   struct spinlock lock;
   struct buf buf[NBUF];
-
-  // Linked list of all buffers, through prev/next.
-  // Sorted by how recently the buffer was used.
-  // head.next is most recent, head.prev is least.
-  struct buf head;
+  struct buf head;                 // MRU/LRU list head (circular)
+  // Simple fixed-size hash buckets; choose a small prime or power-of-two-1.
+  // 31 buckets gives decent spread for small NBUF.
+  #define NBUCKET 31
+  struct buf *buckets[NBUCKET];    // per-bucket singly-linked chains via hash_next
 } bcache;
+
+static inline int
+hashfn(uint dev, uint blockno)
+{
+  return (blockno ^ dev) % NBUCKET;
+}
+
+static void
+hash_insert(struct buf *b)
+{
+  int h = hashfn(b->dev, b->blockno);
+  b->hash_next = bcache.buckets[h];
+  bcache.buckets[h] = b;
+}
+
+static void
+hash_remove(struct buf *b)
+{
+  int h = hashfn(b->dev, b->blockno);
+  struct buf *prev = 0, *cur = bcache.buckets[h];
+  while(cur){
+    if(cur == b){
+      if(prev) prev->hash_next = cur->hash_next; else bcache.buckets[h] = cur->hash_next;
+      b->hash_next = 0;
+      return;
+    }
+    prev = cur;
+    cur = cur->hash_next;
+  }
+}
+
+static struct buf *
+hash_lookup(uint dev, uint blockno)
+{
+  int h = hashfn(dev, blockno);
+  for(struct buf *b = bcache.buckets[h]; b; b = b->hash_next){
+    if(b->dev == dev && b->blockno == blockno)
+      return b;
+  }
+  return 0;
+}
 
 void
 binit(void)
@@ -43,10 +86,13 @@ binit(void)
   // Create linked list of buffers
   bcache.head.prev = &bcache.head;
   bcache.head.next = &bcache.head;
+  for(int i = 0; i < NBUCKET; i++)
+    bcache.buckets[i] = 0;
   for(b = bcache.buf; b < bcache.buf+NBUF; b++){
     b->next = bcache.head.next;
     b->prev = &bcache.head;
     initsleeplock(&b->lock, "buffer");
+    b->hash_next = 0;
     bcache.head.next->prev = b;
     bcache.head.next = b;
   }
@@ -62,26 +108,31 @@ bget(uint dev, uint blockno)
 
   acquire(&bcache.lock);
 
-  // Is the block already cached?
-  for(b = bcache.head.next; b != &bcache.head; b = b->next){
-    if(b->dev == dev && b->blockno == blockno){
-      b->refcnt++;
-      release(&bcache.lock);
-      acquiresleep(&b->lock);
-      return b;
-    }
+  // try hash table lookup first
+  if((b = hash_lookup(dev, blockno)) != 0){
+    b->refcnt++;
+    release(&bcache.lock);
+    acquiresleep(&b->lock);
+    return b;
   }
 
   // Not cached.
   // Recycle the least recently used (LRU) unused buffer.
   for(b = bcache.head.prev; b != &bcache.head; b = b->prev){
     if(b->refcnt == 0) {
+      // remove old hash mapping if any
+      if(b->valid)
+        hash_remove(b);
       b->dev = dev;
       b->blockno = blockno;
       b->valid = 0;
       b->refcnt = 1;
       release(&bcache.lock);
       acquiresleep(&b->lock);
+      // insert into hash under new key
+      acquire(&bcache.lock);
+      hash_insert(b);
+      release(&bcache.lock);
       return b;
     }
   }
@@ -149,5 +200,4 @@ bunpin(struct buf *b) {
   b->refcnt--;
   release(&bcache.lock);
 }
-
 

@@ -101,6 +101,16 @@ extern uint64 sys_unlink(void);
 extern uint64 sys_link(void);
 extern uint64 sys_mkdir(void);
 extern uint64 sys_close(void);
+extern uint64 sys_lseek(void);     //史方荣改的
+extern uint64 sys_ftruncate(void); //史方荣改的
+extern uint64 sys_pread(void);     //史方荣改的
+extern uint64 sys_pwrite(void);    //史方荣改的
+extern uint64 sys_fsync(void);     //史方荣改的
+extern uint64 sys_statfs(void);    //史方荣改的
+// new thread syscalls
+extern uint64 sys_clone(void);
+extern uint64 sys_join(void);
+extern uint64 sys_thread_exit(void);
 
 // An array mapping syscall numbers from syscall.h
 // to the function that handles the system call.
@@ -125,7 +135,16 @@ static uint64 (*syscalls[])(void) = {
 [SYS_unlink]  sys_unlink,
 [SYS_link]    sys_link,
 [SYS_mkdir]   sys_mkdir,
-[SYS_close]   sys_close,
+[SYS_close]       sys_close,
+[SYS_clone]       sys_clone,
+[SYS_join]        sys_join,
+[SYS_thread_exit] sys_thread_exit,
+[SYS_lseek]       sys_lseek,     //史方荣改的
+[SYS_ftruncate]   sys_ftruncate, //史方荣改的
+[SYS_pread]       sys_pread,     //史方荣改的
+[SYS_pwrite]      sys_pwrite,    //史方荣改的
+[SYS_fsync]       sys_fsync,     //史方荣改的
+[SYS_statfs]      sys_statfs,    //史方荣改的
 };
 
 void

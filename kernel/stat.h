@@ -16,4 +16,13 @@ struct stat {
   uint64 size; // Size of file in bytes
 };
 
+// 史方荣改的：简易 statfs 结构
+struct statfs {
+  uint type;    // 文件系统类型标识
+  uint bsize;   // 基本块大小
+  uint blocks;  // 总块数
+  uint bfree;   // 空闲块数
+  uint bavail;  // 非特权进程可用块数
+};
+
 #endif // STAT_H

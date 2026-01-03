@@ -165,6 +165,10 @@ mappages(pagetable_t pagetable, uint64 va, uint64 size, uint64 pa, int perm)
     if(*pte & PTE_V)
       panic("mappages: remap");
     *pte = PA2PTE(pa) | perm | PTE_V;
+    // Track user mappings for COW refcounts
+    if(perm & PTE_U){
+      cow_incref(pa);
+    }
     if(a == last)
       break;
     a += PGSIZE;
@@ -205,7 +209,14 @@ uvmunmap(pagetable_t pagetable, uint64 va, uint64 npages, int do_free)
       continue;
     if(do_free){
       uint64 pa = PTE2PA(*pte);
-      kfree((void*)pa);
+      // COW-aware free: drop refcount and free when last reference
+      if(cow_getref(pa) > 0){
+        if(cow_decref(pa) == 0){
+          kfree((void*)pa);
+        }
+      } else {
+        kfree((void*)pa);
+      }
     }
     *pte = 0;
   }
@@ -296,31 +307,8 @@ uvmfree(pagetable_t pagetable, uint64 sz)
 int
 uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
 {
-  pte_t *pte;
-  uint64 pa, i;
-  uint flags;
-  char *mem;
-
-  for(i = 0; i < sz; i += PGSIZE){
-    if((pte = walk(old, i, 0)) == 0)
-      continue;   // page table entry hasn't been allocated
-    if((*pte & PTE_V) == 0)
-      continue;   // physical page hasn't been allocated
-    pa = PTE2PA(*pte);
-    flags = PTE_FLAGS(*pte);
-    if((mem = kalloc()) == 0)
-      goto err;
-    memmove(mem, (char*)pa, PGSIZE);
-    if(mappages(new, i, PGSIZE, (uint64)mem, flags) != 0){
-      kfree(mem);
-      goto err;
-    }
-  }
-  return 0;
-
- err:
-  uvmunmap(new, 0, i / PGSIZE, 1);
-  return -1;
+  // Use copy-on-write to avoid duplicating pages eagerly
+  return cow_uvmcopy(old, new, sz);
 }
 
 // mark a PTE invalid for user access.
@@ -358,9 +346,15 @@ copyout(pagetable_t pagetable, uint64 dstva, char *src, uint64 len)
     }
 
     pte = walk(pagetable, va0, 0);
-    // forbid copyout over read-only user text pages.
-    if((*pte & PTE_W) == 0)
-      return -1;
+    // If not writable but marked COW, resolve COW for kernel-to-user writes.
+    if((*pte & PTE_W) == 0){
+      if((*pte & PTE_COW) == 0)
+        return -1;
+      if(cow_handle_fault(pagetable, va0) == 0)
+        return -1;
+      pa0 = walkaddr(pagetable, va0);
+      if(pa0 == 0) return -1;
+    }
       
     n = PGSIZE - (dstva - va0);
     if(n > len)
@@ -455,10 +449,15 @@ vmfault(pagetable_t pagetable, uint64 va, int read)
   uint64 mem;
   struct proc *p = myproc();
 
-  if (va >= p->sz)
+  if (va >= getprocsz(p))
     return 0;
   va = PGROUNDDOWN(va);
   if(ismapped(pagetable, va)) {
+    // handle copy-on-write write faults on mapped pages
+    if(!read){
+      if(cow_handle_fault(pagetable, va))
+        return walkaddr(pagetable, va);
+    }
     return 0;
   }
   mem = (uint64) kalloc();

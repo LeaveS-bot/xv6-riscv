@@ -5,8 +5,8 @@ struct buf {
   uint blockno;
   struct sleeplock lock;
   uint refcnt;
+  struct buf *hash_next; // hash chain for buffer lookup
   struct buf *prev; // LRU cache list
   struct buf *next;
   uchar data[BSIZE];
 };
-

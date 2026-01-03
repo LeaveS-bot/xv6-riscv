@@ -20,3 +20,14 @@
 #define SYS_link   19
 #define SYS_mkdir  20
 #define SYS_close  21
+// Reserve 22..25 were used for futex/threads; futex removed.
+#define SYS_clone  23
+#define SYS_join   24
+#define SYS_thread_exit 25
+// FAT32/VFS extended syscalls move up remain
+#define SYS_lseek  26    //史方荣改的：新增文件偏移调整
+#define SYS_ftruncate 27 //史方荣改的：裁剪文件
+#define SYS_pread  28    //史方荣改的：带偏移读
+#define SYS_pwrite 29    //史方荣改的：带偏移写
+#define SYS_fsync  30    //史方荣改的：同步
+#define SYS_statfs 31    //史方荣改的：文件系统信息

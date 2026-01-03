@@ -9,6 +9,7 @@
 #include "file.h"
 #include "stat.h"
 #include "vfs.h" //史方荣改的：VFS 实现文件
+#include "pagecache.h" //史方荣改的：用于回收缓存
 
 #define NVNODE NINODE
 
@@ -84,8 +85,11 @@ vput(struct vnode *v)
   if(v->ref == 0)
     do_put = 1;
   release(&vcache.lock);
-  if(do_put && v->ops && v->ops->put)
-    v->ops->put(v);
+  if(do_put){
+    pagecache_invalidate(v); //史方荣改的：回收该 vnode 的缓存
+    if(v->ops && v->ops->put)
+      v->ops->put(v);
+  }
 }
 
 void

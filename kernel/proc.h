@@ -81,6 +81,14 @@ struct trapframe {
 
 enum procstate { UNUSED, USED, SLEEPING, RUNNABLE, RUNNING, ZOMBIE };
 
+// Thread group: share user pagetable and size among threads
+struct tgroup {
+  struct spinlock lock;
+  pagetable_t pagetable;
+  uint64 sz;
+  int refcnt;
+};
+
 // Per-process state
 struct proc {
   struct spinlock lock;
@@ -104,4 +112,12 @@ struct proc {
   struct file *ofile[NOFILE];  // Open files
   struct vnode *cwd ; //史方荣改的：cwd 改为 vnode*
   char name[16];               // Process name (debugging)
+  // 调度统计 //史方荣改的
+  int sched_queue;             // 当前优先级队列（MLFQ）
+  int time_slice;              // 剩余时间片（tick）
+  uint64 vruntime;             // 公平调度虚拟运行时间
+  uint64 runticks;             // 累计运行 tick
+  // Threads
+  int isthread;                // 是否为 clone 创建的线程（共享地址空间）
+  struct tgroup *tg;           // 线程组（共享页表/大小/引用计数）
 };

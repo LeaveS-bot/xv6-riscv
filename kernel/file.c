@@ -13,6 +13,7 @@
 #include "file.h"
 #include "stat.h"
 #include "proc.h"
+#include "pagecache.h" //史方荣改的：引入页面缓存
 
 struct devsw devsw[NDEV];
 struct {
@@ -123,7 +124,7 @@ fileread(struct file *f, uint64 addr, int n)
     if(f->vn->type == T_DIR && f->vn->ops->readdir){ //史方荣改的：目录用 readdir
       if((r = f->vn->ops->readdir(f->vn, 1, addr, f->off, n)) > 0)
         f->off += r;
-    } else if((r = f->vn->ops->readat(f->vn, 1, addr, f->off, n)) > 0) //史方荣改的：普通文件 read
+    } else if((r = pagecache_read(f->vn, 1, addr, f->off, n)) > 0) //史方荣改的：普通文件走页面缓存
       f->off += r;
   } else {
     panic("fileread");
@@ -163,7 +164,7 @@ filewrite(struct file *f, uint64 addr, int n)
         n1 = max;
 
       begin_op();
-      if ((r = f->vn->ops->writeat(f->vn, 1, addr + i, f->off, n1)) > 0) //史方荣改的：走 vnode write
+      if ((r = pagecache_write(f->vn, 1, addr + i, f->off, n1)) > 0) //史方荣改的：走页面缓存写透
         f->off += r;
       end_op();
 

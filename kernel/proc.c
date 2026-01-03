@@ -7,6 +7,14 @@
 #include "defs.h"
 #include "vfs.h" //史方荣改的：引入 VFS 接口
 
+#define SCHED_MLFQ 0          //史方荣改的：多级反馈队列
+#define SCHED_FAIR 1          //史方荣改的：简单公平调度
+#define MLFQ_LEVELS 3         //史方荣改的：队列层数
+
+static int sched_policy = SCHED_MLFQ; //史方荣改的：默认使用 MLFQ
+static int mlfq_slices[MLFQ_LEVELS] = {1, 2, 4}; //史方荣改的：各级时间片（tick）
+static int fair_slice = 4;    //史方荣改的：公平调度时间片
+
 struct cpu cpus[NCPU];
 
 struct proc proc[NPROC];
@@ -26,6 +34,79 @@ extern char trampoline[]; // trampoline.S
 // memory model when using p->parent.
 // must be acquired before any p->lock.
 struct spinlock wait_lock;
+
+// 史方荣改的：根据策略计算时间片
+static inline int
+sched_slice(struct proc *p)
+{
+  if(sched_policy == SCHED_MLFQ){
+    int q = p->sched_queue;
+    if(q < 0) q = 0;
+    if(q >= MLFQ_LEVELS) q = MLFQ_LEVELS - 1;
+    return mlfq_slices[q];
+  }
+  return fair_slice;
+}
+
+// 史方荣改的：初始化调度字段
+static void
+sched_init_proc(struct proc *p)
+{
+  p->sched_queue = 0;
+  p->time_slice = sched_slice(p);
+  p->vruntime = 0;
+  p->runticks = 0;
+}
+
+// 史方荣改的：唤醒时重置优先级
+static void
+sched_on_wakeup(struct proc *p)
+{
+  p->sched_queue = 0;
+  p->time_slice = sched_slice(p);
+}
+
+// 史方荣改的：tick 驱动的抢占逻辑
+void
+sched_tick(void)
+{
+  struct proc *p = myproc();
+  if(p == 0)
+    return;
+  p->runticks++;
+  if(sched_policy == SCHED_FAIR){
+    p->vruntime += 1;
+    if(--p->time_slice <= 0){
+      p->time_slice = fair_slice;
+      yield();
+    }
+    return;
+  }
+  // MLFQ
+  if(--p->time_slice <= 0){
+    if(p->sched_queue < MLFQ_LEVELS - 1)
+      p->sched_queue++;
+    p->time_slice = sched_slice(p);
+    yield();
+  }
+}
+
+// 史方荣改的：调度器比较函数
+static int
+sched_better(struct proc *a, struct proc *b)
+{
+  if(b == 0)
+    return 1;
+  if(sched_policy == SCHED_MLFQ){
+    if(a->sched_queue != b->sched_queue)
+      return a->sched_queue < b->sched_queue;
+    return a->runticks < b->runticks;
+  }
+  // 公平调度：选择 vruntime 最小者
+  if(a->vruntime != b->vruntime)
+    return a->vruntime < b->vruntime;
+  return a->pid < b->pid;
+}
 
 // Allocate a page for each process's kernel stack.
 // Map it high in memory, followed by an invalid
@@ -125,6 +206,7 @@ allocproc(void)
 found:
   p->pid = allocpid();
   p->state = USED;
+  sched_init_proc(p); //史方荣改的：初始化调度字段
 
   // Allocate a trapframe page.
   if((p->trapframe = (struct trapframe *)kalloc()) == 0){
@@ -159,9 +241,25 @@ freeproc(struct proc *p)
   if(p->trapframe)
     kfree((void*)p->trapframe);
   p->trapframe = 0;
-  if(p->pagetable)
-    proc_freepagetable(p->pagetable, p->sz);
+  // If part of a thread group sharing a pagetable, free only when last leaves
+  if(p->pagetable){
+    if(p->tg && p->pagetable == p->tg->pagetable){
+      acquire(&p->tg->lock);
+      p->tg->refcnt--;
+      int last = (p->tg->refcnt == 0);
+      uint64 sz = p->tg->sz;
+      pagetable_t pt = p->tg->pagetable;
+      release(&p->tg->lock);
+      if(last){
+        proc_freepagetable(pt, sz);
+        kfree(p->tg);
+      }
+    } else {
+      proc_freepagetable(p->pagetable, p->sz);
+    }
+  }
   p->pagetable = 0;
+  p->tg = 0;
   p->sz = 0;
   p->pid = 0;
   p->parent = 0;
@@ -171,6 +269,10 @@ freeproc(struct proc *p)
   p->xstate = 0;
   p->state = UNUSED;
   p->cwd = 0; //史方荣改的
+  p->sched_queue = 0; //史方荣改的
+  p->time_slice = 0;  //史方荣改的
+  p->vruntime = 0;    //史方荣改的
+  p->runticks = 0;    //史方荣改的
 }
 
 // Create a user page table for a given process, with no user memory,
@@ -227,6 +329,7 @@ userinit(void)
   initproc = p;
   
   p->cwd = 0; // 将在首个 forkret 里指向 VFS 根 //史方荣改的
+  p->tg = 0;
 
   p->state = RUNNABLE;
 
@@ -241,7 +344,7 @@ growproc(int n)
   uint64 sz;
   struct proc *p = myproc();
 
-  sz = p->sz;
+  sz = getprocsz(p);
   if(n > 0){
     if(sz + n > TRAPFRAME) {
       return -1;
@@ -252,7 +355,7 @@ growproc(int n)
   } else if(n < 0){
     sz = uvmdealloc(p->pagetable, sz, sz + n);
   }
-  p->sz = sz;
+  setprocsz(p, sz);
   return 0;
 }
 
@@ -277,6 +380,7 @@ kfork(void)
     return -1;
   }
   np->sz = p->sz;
+  np->tg = 0;
 
   // copy saved user registers.
   *(np->trapframe) = *(p->trapframe);
@@ -442,25 +546,27 @@ scheduler(void)
     intr_on();
     intr_off();
 
-    int found = 0;
+    struct proc *best = 0;
+    // 先扫描选出最优 RUNNABLE 进程 //史方荣改的
     for(p = proc; p < &proc[NPROC]; p++) {
       acquire(&p->lock);
-      if(p->state == RUNNABLE) {
-        // Switch to chosen process.  It is the process's job
-        // to release its lock and then reacquire it
-        // before jumping back to us.
-        p->state = RUNNING;
-        c->proc = p;
-        swtch(&c->context, &p->context);
-
-        // Process is done running for now.
-        // It should have changed its p->state before coming back.
-        c->proc = 0;
-        found = 1;
+      if(p->state == RUNNABLE && sched_better(p, best)){
+        best = p;
       }
       release(&p->lock);
     }
-    if(found == 0) {
+
+    if(best){
+      acquire(&best->lock);
+      if(best->state == RUNNABLE){
+        best->state = RUNNING;
+        best->time_slice = sched_slice(best); //史方荣改的：刷新时间片
+        c->proc = best;
+        swtch(&c->context, &best->context);
+        c->proc = 0;
+      }
+      release(&best->lock);
+    } else {
       // nothing to run; stop running on this core until an interrupt.
       asm volatile("wfi");
     }
@@ -501,6 +607,7 @@ yield(void)
   struct proc *p = myproc();
   acquire(&p->lock);
   p->state = RUNNABLE;
+   p->time_slice = sched_slice(p); //史方荣改的：重新设置时间片
   sched();
   release(&p->lock);
 }
@@ -590,6 +697,7 @@ wakeup(void *chan)
       acquire(&p->lock);
       if(p->state == SLEEPING && p->chan == chan) {
         p->state = RUNNABLE;
+        sched_on_wakeup(p); //史方荣改的：唤醒后提升优先级
       }
       release(&p->lock);
     }
@@ -611,6 +719,7 @@ kkill(int pid)
       if(p->state == SLEEPING){
         // Wake process from sleep().
         p->state = RUNNABLE;
+        sched_on_wakeup(p); //史方荣改的
       }
       release(&p->lock);
       return 0;
@@ -697,4 +806,22 @@ procdump(void)
     printf("%d %s %s", p->pid, state, p->name);
     printf("\n");
   }
+}
+// helpers to get/set p->sz via functions for possible shared case
+uint64 getprocsz(struct proc *p){
+  if(p->tg){
+    acquire(&p->tg->lock);
+    uint64 s = p->tg->sz;
+    release(&p->tg->lock);
+    return s;
+  }
+  return p->sz;
+}
+void setprocsz(struct proc *p, uint64 sz){
+  if(p->tg){
+    acquire(&p->tg->lock);
+    p->tg->sz = sz;
+    release(&p->tg->lock);
+  }
+  p->sz = sz;
 }

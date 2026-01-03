@@ -42,3 +42,12 @@ entry("getpid");
 entry("sbrk");
 entry("pause");
 entry("uptime");
+entry("clone");
+entry("join");
+entry("thread_exit");
+entry("lseek");     #史方荣改的
+entry("ftruncate"); #史方荣改的
+entry("pread");     #史方荣改的
+entry("pwrite");    #史方荣改的
+entry("fsync");     #史方荣改的
+entry("statfs");    #史方荣改的

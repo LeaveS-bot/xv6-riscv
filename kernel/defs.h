@@ -103,6 +103,10 @@ void            yield(void);
 int             either_copyout(int user_dst, uint64 dst, void *src, uint64 len);
 int             either_copyin(void *dst, int user_src, uint64 src, uint64 len);
 void            procdump(void);
+void            sched_tick(void); //史方荣改的：调度时钟钩子
+// thread-group aware sz helpers
+uint64          getprocsz(struct proc *p);
+void            setprocsz(struct proc *p, uint64 sz);
 
 // swtch.S
 void            swtch(struct context*, struct context*);
@@ -172,6 +176,19 @@ int             copyinstr(pagetable_t, char *, uint64, uint64);
 int             ismapped(pagetable_t, uint64);
 uint64          vmfault(pagetable_t, uint64, int);
 
+// cow.c
+void            cowinit(void);
+void            cow_incref(uint64 pa);
+int             cow_decref(uint64 pa);
+int             cow_getref(uint64 pa);
+int             cow_uvmcopy(pagetable_t old, pagetable_t new, uint64 sz);
+int             cow_handle_fault(pagetable_t pagetable, uint64 va);
+
+// futex/clone syscalls
+void            futexinit(void);
+int             futex_wait(uint64 uaddr, uint expected);
+int             futex_wake(uint64 uaddr, int nwake);
+
 // plic.c
 void            plicinit(void);
 void            plicinithart(void);
@@ -193,3 +210,4 @@ struct vops; //史方荣改的：VFS 操作表前向声明
 void vfs_init(void); int vfs_namex(char *path, int nameiparent, char *name, struct vnode **out); void vfs_set_root(struct vnode *v); void vref(struct vnode *v); void vput(struct vnode *v); struct vnode *vget(struct vops *ops, void *priv, int type, int dev);
 struct vnode *xv6_mount_root(void);
 int fat32_mount(int dev, struct vnode **root_out);
+void pagecache_init(void); int pagecache_read(struct vnode *vn, int user, uint64 dst, uint off, uint n); int pagecache_write(struct vnode *vn, int user, uint64 src, uint off, uint n); void pagecache_invalidate(struct vnode *vn); //史方荣改的：页面缓存接口

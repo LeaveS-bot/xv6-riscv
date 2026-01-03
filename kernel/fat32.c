@@ -10,6 +10,7 @@
 #include "file.h"
 #include "stat.h"
 #include "vfs.h"
+#include "proc.h"   //史方荣改的：调试用 myproc()
 #include "fat32.h"
 #include "stddef.h" //史方荣改的：为 offsetof 等
 

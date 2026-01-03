@@ -45,7 +45,7 @@ sys_sbrk(void)
 
   argint(0, &n);
   argint(1, &t);
-  addr = myproc()->sz;
+  addr = getprocsz(myproc());
 
   if(t == SBRK_EAGER || n < 0) {
     if(growproc(n) < 0) {
@@ -59,7 +59,7 @@ sys_sbrk(void)
       return -1;
     if(addr + n > TRAPFRAME)
       return -1;
-    myproc()->sz += n;
+    setprocsz(myproc(), addr + n);
   }
   return addr;
 }

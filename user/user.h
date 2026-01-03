@@ -1,6 +1,7 @@
 #define SBRK_ERROR ((char *)-1)
 
 struct stat;
+struct statfs; //史方荣改的
 
 // system calls
 int fork(void);
@@ -24,6 +25,18 @@ int getpid(void);
 char* sys_sbrk(int,int);
 int pause(int);
 int uptime(void);
+// thread/futex syscalls
+int clone(void (*fn)(void*), void *arg, void *stack);
+int join(int tid, void **retval);
+void thread_exit(void* retval) __attribute__((noreturn));
+
+// FAT32/VFS extended syscalls (moved numbers)
+int lseek(int fd, int off, int whence);            //史方荣改的
+int ftruncate(int fd, int length);                 //史方荣改的
+int pread(int fd, void *buf, int n, int off);      //史方荣改的
+int pwrite(int fd, const void *buf, int n, int off); //史方荣改的
+int fsync(int fd);                                 //史方荣改的
+int statfs(int fd, struct statfs *st);             //史方荣改的
 
 // ulib.c
 int stat(const char*, struct stat*);

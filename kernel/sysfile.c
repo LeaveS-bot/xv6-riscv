@@ -16,6 +16,8 @@
 #include "file.h"
 #include "fcntl.h"
 #include "vfs.h" //史方荣改的：使用 VFS 接口
+#include "pagecache.h" //史方荣改的：支持 pread/pwrite
+#include "stddef.h"   //史方荣改的：为 int64_t
 
 // Fetch the nth word-sized system call argument as a file descriptor
 // and return both the descriptor and the corresponding struct file.
@@ -118,6 +120,122 @@ sys_fstat(void)
   if(argfd(0, 0, &f) < 0)
     return -1;
   return filestat(f, st);
+}
+
+// 史方荣改的：文件偏移调整
+uint64
+sys_lseek(void)
+{
+  struct file *f;
+  int off, whence;
+  if(argfd(0, 0, &f) < 0)
+    return -1;
+  argint(1, &off);
+  argint(2, &whence);
+  if(f->type != FD_INODE)
+    return -1;
+  struct stat st;
+  f->vn->ops->getattr(f->vn, &st);
+  long long newoff = f->off;
+  if(whence == SEEK_SET)
+    newoff = off;
+  else if(whence == SEEK_CUR)
+    newoff = (long long)f->off + off;
+  else if(whence == SEEK_END)
+    newoff = (long long)st.size + off;
+  else
+    return -1;
+  if(newoff < 0)
+    return -1;
+  f->off = newoff;
+  return f->off;
+}
+
+// 史方荣改的：截断文件
+uint64
+sys_ftruncate(void)
+{
+  struct file *f;
+  int len;
+  if(argfd(0, 0, &f) < 0)
+    return -1;
+  argint(1, &len);
+  if(len < 0 || f->type != FD_INODE || f->vn->ops->truncate == 0)
+    return -1;
+  begin_op();
+  int r = f->vn->ops->truncate(f->vn, len);
+  end_op();
+  return r;
+}
+
+// 史方荣改的：带偏移读，不改变 file->off
+uint64
+sys_pread(void)
+{
+  struct file *f;
+  int n, off;
+  uint64 p;
+  if(argfd(0, 0, &f) < 0)
+    return -1;
+  argaddr(1, &p);
+  argint(2, &n);
+  argint(3, &off);
+  if(f->type != FD_INODE || f->vn->type == T_DIR)
+    return -1;
+  return pagecache_read(f->vn, 1, p, off, n);
+}
+
+// 史方荣改的：带偏移写，不改变 file->off
+uint64
+sys_pwrite(void)
+{
+  struct file *f;
+  int n, off;
+  uint64 p;
+  if(argfd(0, 0, &f) < 0)
+    return -1;
+  argaddr(1, &p);
+  argint(2, &n);
+  argint(3, &off);
+  if(f->type != FD_INODE || f->vn->type == T_DIR)
+    return -1;
+  begin_op();
+  int r = pagecache_write(f->vn, 1, p, off, n);
+  end_op();
+  return r;
+}
+
+// 史方荣改的：简单 fsync 占位
+uint64
+sys_fsync(void)
+{
+  struct file *f;
+  if(argfd(0, 0, &f) < 0)
+    return -1;
+  // 当前缓存写透即完成，简化为事务边界
+  begin_op();
+  end_op();
+  return 0;
+}
+
+// 史方荣改的：简易 statfs，返回基本块大小等
+uint64
+sys_statfs(void)
+{
+  struct file *f;
+  uint64 uptr;
+  if(argfd(0, 0, &f) < 0)
+    return -1;
+  argaddr(1, &uptr);
+  struct statfs st;
+  st.type = 1;      // 简单类型标识
+  st.bsize = BSIZE;
+  st.blocks = 0;
+  st.bfree = 0;
+  st.bavail = 0;
+  if(copyout(myproc()->pagetable, uptr, (char*)&st, sizeof(st)) < 0)
+    return -1;
+  return 0;
 }
 
 // Create the path new as a link to the same inode as old.
