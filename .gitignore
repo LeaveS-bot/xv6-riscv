@@ -1,46 +1,18 @@
-
-Build artifacts (generic)
+*~
+_*
 *.o
 *.d
 *.asm
 *.sym
-*.bin
-*.elf
-*.map
-*.a
-*.out
 *.img
-*.iso
-
-xv6-riscv build outputs
+vectors.S
+bootblock
+entryother
+initcode
+initcode.out
+kernelmemfs
+mkfs
 kernel/kernel
-kernel/kernel.*
-kernel/.o
-kernel/.d
-kernel/.asm
-kernel/initcode
-user/_
-user/.o
-user/.d
-user/*.asm
-mkfs/mkfs
-
-Tools / editor noise
-tags
+user/usys.S
+.gdbinit
 TAGS
-cscope.*
-compile_commands.json
-.vscode/
-.idea/
-.clangd/
-.cache/
-*.swp
-*.swo
-.DS_Store
-
-"identifier" noise
-identifier
-identifier*/
-identifiers/
-.identifier*
-.identifiers*
