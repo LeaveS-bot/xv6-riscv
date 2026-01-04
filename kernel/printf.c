@@ -25,6 +25,14 @@ static struct {
 
 static char digits[] = "0123456789abcdef";
 
+static inline uint64
+read_fp(void)
+{
+  uint64 x;
+  asm volatile("mv %0, s0" : "=r"(x));
+  return x;
+}
+
 static void
 printint(long long xx, int base, int sign)
 {
@@ -139,6 +147,18 @@ panic(char *s)
   panicking = 1;
   printf("panic: ");
   printf("%s\n", s);
+  // 简单回溯，便于无 gdb 时定位
+  uint64 fp = read_fp();
+  printf("backtrace:");
+  for(int i = 0; i < 8 && fp != 0; i++){
+    uint64 ra = *((uint64*)fp - 1);
+    printf(" %p", (void*)ra);
+    uint64 next = *((uint64*)fp - 2);
+    if(next == 0 || next == fp)
+      break;
+    fp = next;
+  }
+  printf("\n");
   panicked = 1; // freeze uart output from other CPUs
   for(;;)
     ;

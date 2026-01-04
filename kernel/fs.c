@@ -282,8 +282,14 @@ iget(uint dev, uint inum)
   }
 
   // Recycle an inode entry.
-  if(empty == 0)
+  if(empty == 0){
+    printf("iget: no inodes, dump:\n");
+    for(ip = &itable.inode[0]; ip < &itable.inode[NINODE]; ip++){
+      printf("  idx %d dev %d inum %d ref %d valid %d nlink %d\n",
+             (int)(ip - itable.inode), ip->dev, ip->inum, ip->ref, ip->valid, ip->nlink);
+    }
     panic("iget: no inodes");
+  }
 
   ip = empty;
   ip->dev = dev;

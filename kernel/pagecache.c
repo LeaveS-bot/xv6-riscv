@@ -3,6 +3,7 @@
 #include "param.h"
 #include "riscv.h"
 #include "spinlock.h"
+#include "sleeplock.h"
 #include "defs.h"
 #include "fs.h"
 #include "vfs.h"
@@ -11,10 +12,11 @@
 #define NPCACHE 64  // 页面缓存项数量 //史方荣改的
 
 struct pcpage {
-  struct spinlock lock;   // 保护本页
+  struct sleeplock lock;  // 保护本页（允许阻塞 I/O）
   struct vnode *vn;       // 归属 vnode
   uint idx;               // 页号 = offset/BSIZE
   int valid;              // 是否已填充
+  int busy;               // 是否正在被填充
   uint64 stamp;           // LRU 时间戳
   char *data;             // 动态分配的数据页
 };
@@ -33,10 +35,11 @@ pagecache_init(void)
 {
   initlock(&pcache.lock, "pcache");
   for(int i = 0; i < NPCACHE; i++){
-    initlock(&pcache.pages[i].lock, "pcpage");
+    initsleeplock(&pcache.pages[i].lock, "pcpage");
     pcache.pages[i].vn = 0;
     pcache.pages[i].idx = 0;
     pcache.pages[i].valid = 0;
+    pcache.pages[i].busy = 0;
     pcache.pages[i].stamp = 0;
     pcache.pages[i].data = 0;
   }
@@ -54,39 +57,51 @@ static struct pcpage*
 pc_grab(struct vnode *vn, uint idx)
 {
   struct pcpage *victim = 0;
+retry:
   acquire(&pcache.lock);
   for(int i = 0; i < NPCACHE; i++){
     struct pcpage *p = &pcache.pages[i];
     if(p->valid && p->vn == vn && p->idx == idx){
+      if(p->busy){
+        sleep(p, &pcache.lock);
+        goto retry;
+      }
+      p->busy = 1;
       victim = p;
       pcache.hits++;
       break;
     }
   }
   if(victim){
-    acquire(&victim->lock);
+    acquiresleep(&victim->lock);
     release(&pcache.lock);
     return victim;
   }
 
-  // 选择空闲或最旧的页
-  victim = &pcache.pages[0];
+  // 选择空闲或最旧的页（跳过 busy）
+  victim = 0;
   for(int i = 0; i < NPCACHE; i++){
     struct pcpage *p = &pcache.pages[i];
-    if(!p->valid){
-      victim = p;
-      break;
-    }
-    if(p->stamp < victim->stamp)
+    if(p->busy)
+      continue;
+    if(victim == 0 || !victim->valid || p->stamp < victim->stamp)
       victim = p;
   }
-  acquire(&victim->lock);
+
+  if(victim == 0){
+    release(&pcache.lock);
+    yield();
+    goto retry;
+  }
+
+  victim->busy = 1;
   // 重新绑定
   victim->vn = vn;
   victim->idx = idx;
   victim->valid = 0;
   pcache.misses++;
   release(&pcache.lock);
+  acquiresleep(&victim->lock);
   return victim;
 }
 
@@ -109,9 +124,27 @@ pc_fill(struct pcpage *p)
   return 0;
 }
 
+static void
+pc_release(struct pcpage *p)
+{
+  acquire(&pcache.lock);
+  p->busy = 0;
+  wakeup(p);
+  release(&pcache.lock);
+  releasesleep(&p->lock);
+}
+
 int
 pagecache_read(struct vnode *vn, int user, uint64 dst, uint off, uint n)
 {
+  struct stat st;
+  if(vn->ops->getattr){
+    vn->ops->getattr(vn, &st);
+    if(off >= st.size)
+      return 0;
+    if(off + n > st.size)
+      n = st.size - off;
+  }
   uint done = 0;
   while(done < n){
     uint idx = (off + done) / BSIZE;
@@ -123,7 +156,7 @@ pagecache_read(struct vnode *vn, int user, uint64 dst, uint off, uint n)
     struct pcpage *p = pc_grab(vn, idx);
     if(!p->valid){
       if(pc_fill(p) < 0){
-        release(&p->lock);
+        pc_release(p);
         return -1;
       }
     } else {
@@ -131,10 +164,10 @@ pagecache_read(struct vnode *vn, int user, uint64 dst, uint off, uint n)
     }
 
     if(either_copyout(user, dst + done, p->data + poff, todo) < 0){
-      release(&p->lock);
+      pc_release(p);
       return -1;
     }
-    release(&p->lock);
+    pc_release(p);
     done += todo;
   }
   return done;
@@ -154,24 +187,24 @@ pagecache_write(struct vnode *vn, int user, uint64 src, uint off, uint n)
     struct pcpage *p = pc_grab(vn, idx);
     if(!p->valid){
       if(pc_fill(p) < 0){
-        release(&p->lock);
+        pc_release(p);
         return -1;
       }
     }
 
     if(either_copyin(p->data + poff, user, src + done, todo) < 0){
-      release(&p->lock);
+      pc_release(p);
       return -1;
     }
     p->stamp = pc_stamp();
 
     // 写透底层驱动
     if(vn->ops->writeat(vn, 0, (uint64)(p->data + poff), idx * BSIZE + poff, todo) < 0){
-      release(&p->lock);
+      pc_release(p);
       return -1;
     }
 
-    release(&p->lock);
+    pc_release(p);
     done += todo;
   }
   return done;
@@ -180,18 +213,26 @@ pagecache_write(struct vnode *vn, int user, uint64 src, uint off, uint n)
 void
 pagecache_invalidate(struct vnode *vn)
 {
+restart:
   acquire(&pcache.lock);
   for(int i = 0; i < NPCACHE; i++){
     struct pcpage *p = &pcache.pages[i];
     if(p->vn == vn && p->valid){
-      acquire(&p->lock);
+      if(p->busy){
+        sleep(p, &pcache.lock);
+        goto restart;
+      }
+      p->busy = 1;
+      release(&pcache.lock);
+      acquiresleep(&p->lock);
       p->valid = 0;
       p->vn = 0;
       if(p->data){
         kfree(p->data);
         p->data = 0;
       }
-      release(&p->lock);
+      pc_release(p);
+      goto restart;
     }
   }
   release(&pcache.lock);
@@ -208,18 +249,19 @@ pagecache_reclaim(int target)
     acquire(&pcache.lock);
     for(int i = 0; i < NPCACHE; i++){
       struct pcpage *p = &pcache.pages[i];
-      if(p->valid && p->data && p->stamp < oldest){
+      if(p->valid && p->data && !p->busy && p->stamp < oldest){
         oldest = p->stamp;
         victim = p;
       }
     }
     if(victim)
-      acquire(&victim->lock);
+      victim->busy = 1;
     release(&pcache.lock);
     if(victim == 0)
       break;
+    acquiresleep(&victim->lock);
     if(!victim->valid || victim->data == 0){
-      release(&victim->lock);
+      pc_release(victim);
       break;
     }
     kfree(victim->data);
@@ -230,7 +272,7 @@ pagecache_reclaim(int target)
     acquire(&pcache.lock);
     pcache.evicted++;
     release(&pcache.lock);
-    release(&victim->lock);
+    pc_release(victim);
   }
   return reclaimed;
 }

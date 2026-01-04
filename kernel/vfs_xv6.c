@@ -12,6 +12,7 @@
 #include "fcntl.h"
 #include "proc.h"
 #include "vfs.h"
+#include "pagecache.h"
 
 // 史方荣改的：前向声明 sysfile.c 中的辅助函数
 static int isdirempty_local(struct inode *dp); //史方荣改的：本地实现目录空检测
@@ -130,6 +131,8 @@ xv6_truncate(struct vnode *v, uint newsize)
   ip->size = newsize;
   iupdate(ip);
   iunlock(ip);
+  // 失效缓存，确保后续读取看到截断后的内容
+  pagecache_invalidate(v);
   return 0;
 }
 
@@ -208,7 +211,7 @@ static struct vops xv6_ops = {
 static struct vnode*
 xv6_wrap(struct inode *ip)
 {
-  idup(ip); //史方荣改的：确保 vnode 持有 inode 引用
+  // dirlookup/iget 已经增加过引用，这里不再额外增加，避免泄漏
   struct vnode *v = vget(&xv6_ops, ip, ip->type, ip->dev);
   if(v == 0)
     panic("xv6_wrap");
