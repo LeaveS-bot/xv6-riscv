@@ -31,3 +31,7 @@
 #define SYS_pwrite 29    //史方荣改的：带偏移写
 #define SYS_fsync  30    //史方荣改的：同步
 #define SYS_statfs 31    //史方荣改的：文件系统信息
+#define SYS_meminfo 32   // 内存统计
+#define SYS_maphuge 33   // 简单 2MB 大页映射
+#define SYS_pcstat 34    // 页面缓存统计
+#define SYS_pcreclaim 35 // 手动回收页面缓存

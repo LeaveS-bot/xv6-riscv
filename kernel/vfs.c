@@ -15,7 +15,7 @@
 
 static struct {
   struct spinlock lock;
-  struct vnode nodes[NVNODE];
+  struct vnode *nodes;
 } vcache;
 
 struct vnode *vfs_root;
@@ -24,6 +24,13 @@ void
 vfs_init(void)
 {
   initlock(&vcache.lock, "vcache");
+  int bytes = sizeof(struct vnode) * NVNODE;
+  int order = 0;
+  while(((1 << order) * PGSIZE) < bytes)
+    order++;
+  vcache.nodes = alloc_pages(order);
+  if(vcache.nodes == 0)
+    panic("vcache alloc");
   for(int i = 0; i < NVNODE; i++){
     vcache.nodes[i].ref = 0;
     initsleeplock(&vcache.nodes[i].lock, "vnode");

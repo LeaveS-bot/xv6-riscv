@@ -8,6 +8,7 @@ struct spinlock;
 struct sleeplock;
 struct stat;
 struct superblock;
+struct meminfo;
 
 // bio.c
 void            binit(void);
@@ -59,6 +60,12 @@ void            ireclaim(int);
 // kalloc.c
 void*           kalloc(void);
 void            kfree(void *);
+void*           alloc_pages(int order);
+void            free_pages(void *pa, int order);
+void            slab_init(void);
+void*           kmalloc(int size);
+void            kmfree(void *p);
+void            kmem_stats(struct meminfo *out);
 void            kinit(void);
 
 // log.c
@@ -160,7 +167,9 @@ int             uartgetc(void);
 void            kvminit(void);
 void            kvminithart(void);
 void            kvmmap(pagetable_t, uint64, uint64, uint64, int);
+void            kvmmap_huge(pagetable_t, uint64, uint64, uint64, int);
 int             mappages(pagetable_t, uint64, uint64, uint64, int);
+int             mappages_huge(pagetable_t, uint64, uint64, uint64, int);
 pagetable_t     uvmcreate(void);
 uint64          uvmalloc(pagetable_t, uint64, uint64, int);
 uint64          uvmdealloc(pagetable_t, uint64, uint64);
@@ -210,4 +219,6 @@ struct vops; //史方荣改的：VFS 操作表前向声明
 void vfs_init(void); int vfs_namex(char *path, int nameiparent, char *name, struct vnode **out); void vfs_set_root(struct vnode *v); void vref(struct vnode *v); void vput(struct vnode *v); struct vnode *vget(struct vops *ops, void *priv, int type, int dev);
 struct vnode *xv6_mount_root(void);
 int fat32_mount(int dev, struct vnode **root_out);
-void pagecache_init(void); int pagecache_read(struct vnode *vn, int user, uint64 dst, uint off, uint n); int pagecache_write(struct vnode *vn, int user, uint64 src, uint off, uint n); void pagecache_invalidate(struct vnode *vn); //史方荣改的：页面缓存接口
+uint fat32_root_cluster(void);
+void pagecache_init(void); int pagecache_read(struct vnode *vn, int user, uint64 dst, uint off, uint n); int pagecache_write(struct vnode *vn, int user, uint64 src, uint off, uint n); void pagecache_invalidate(struct vnode *vn); int pagecache_reclaim(int target); //史方荣改的：页面缓存接口
+void pagecache_stats(uint64 *hits, uint64 *misses, uint64 *evicted);

@@ -107,6 +107,10 @@ extern uint64 sys_pread(void);     //史方荣改的
 extern uint64 sys_pwrite(void);    //史方荣改的
 extern uint64 sys_fsync(void);     //史方荣改的
 extern uint64 sys_statfs(void);    //史方荣改的
+extern uint64 sys_meminfo(void);
+extern uint64 sys_maphuge(void);
+extern uint64 sys_pcstat(void);
+extern uint64 sys_pcreclaim(void);
 // new thread syscalls
 extern uint64 sys_clone(void);
 extern uint64 sys_join(void);
@@ -145,6 +149,10 @@ static uint64 (*syscalls[])(void) = {
 [SYS_pwrite]      sys_pwrite,    //史方荣改的
 [SYS_fsync]       sys_fsync,     //史方荣改的
 [SYS_statfs]      sys_statfs,    //史方荣改的
+[SYS_meminfo]     sys_meminfo,
+[SYS_maphuge]     sys_maphuge,
+[SYS_pcstat]      sys_pcstat,
+[SYS_pcreclaim]   sys_pcreclaim,
 };
 
 void

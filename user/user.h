@@ -2,6 +2,7 @@
 
 struct stat;
 struct statfs; //史方荣改的
+struct meminfo;
 
 // system calls
 int fork(void);
@@ -37,6 +38,10 @@ int pread(int fd, void *buf, int n, int off);      //史方荣改的
 int pwrite(int fd, const void *buf, int n, int off); //史方荣改的
 int fsync(int fd);                                 //史方荣改的
 int statfs(int fd, struct statfs *st);             //史方荣改的
+int meminfo(struct meminfo *mi);
+uint64 maphuge(int n);
+int pcstat(struct meminfo *mi);
+int pcreclaim(int n);
 
 // ulib.c
 int stat(const char*, struct stat*);

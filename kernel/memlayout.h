@@ -39,6 +39,15 @@
 #define KERNBASE 0x80000000L
 #define PHYSTOP (KERNBASE + 128*1024*1024)
 
+#ifndef PGSIZE
+#define PGSIZE 4096
+#define PGSHIFT 12
+#endif
+#ifndef HUGEPGSIZE
+#define HUGEPGSIZE (1 << 21)
+#define HUGEPGSHIFT 21
+#endif
+
 // map the trampoline page to the highest address,
 // in both user and kernel space.
 #define TRAMPOLINE (MAXVA - PGSIZE)

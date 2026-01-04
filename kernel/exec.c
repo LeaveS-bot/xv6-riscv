@@ -40,6 +40,7 @@ kexec(char *path, char **argv)
   begin_op();
   char namebuf[DIRSIZ];
   if(vfs_namex(path, 0, namebuf, &vn) < 0){
+    printf("kexec: vfs_namex fail path=%s\n", path);
     end_op();
     return -1;
   }
@@ -48,11 +49,13 @@ kexec(char *path, char **argv)
 
   // Read the ELF header.
   if(vn->ops->readat(vn, 0, (uint64)&elf, 0, sizeof(elf)) != sizeof(elf)){
+    printf("kexec: read elf header fail path=%s\n", path);
     goto bad;
   }
 
   // Is this really an ELF file?
   if(elf.magic != ELF_MAGIC){
+    printf("kexec: bad elf magic path=%s\n", path);
     goto bad;
   }
 

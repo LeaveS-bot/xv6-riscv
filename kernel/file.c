@@ -18,13 +18,21 @@
 struct devsw devsw[NDEV];
 struct {
   struct spinlock lock;
-  struct file file[NFILE];
+  struct file *file;
 } ftable;
 
 void
 fileinit(void)
 {
   initlock(&ftable.lock, "ftable");
+  int bytes = sizeof(struct file) * NFILE;
+  int order = 0;
+  while(((1 << order) * PGSIZE) < bytes)
+    order++;
+  ftable.file = alloc_pages(order);
+  if(ftable.file == 0)
+    panic("fileinit alloc");
+  memset(ftable.file, 0, bytes);
 }
 
 // Allocate a file structure.

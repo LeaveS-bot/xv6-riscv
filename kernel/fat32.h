@@ -60,3 +60,4 @@ struct fat_dirent {
 
 // 仅短文件名 + 只读
 int fat32_mount(int dev, struct vnode **root_out);
+uint fat32_root_cluster(void);

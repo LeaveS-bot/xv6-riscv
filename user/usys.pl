@@ -51,3 +51,7 @@ entry("pread");     #史方荣改的
 entry("pwrite");    #史方荣改的
 entry("fsync");     #史方荣改的
 entry("statfs");    #史方荣改的
+entry("meminfo");
+entry("maphuge");
+entry("pcstat");
+entry("pcreclaim");

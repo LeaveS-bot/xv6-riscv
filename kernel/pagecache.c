@@ -16,13 +16,16 @@ struct pcpage {
   uint idx;               // 页号 = offset/BSIZE
   int valid;              // 是否已填充
   uint64 stamp;           // LRU 时间戳
-  char data[BSIZE];       // 缓存数据
+  char *data;             // 动态分配的数据页
 };
 
 static struct {
   struct spinlock lock;   // 保护元数据与替换
   struct pcpage pages[NPCACHE];
   uint64 clock;
+  uint64 hits;
+  uint64 misses;
+  uint64 evicted;
 } pcache;
 
 void
@@ -35,6 +38,7 @@ pagecache_init(void)
     pcache.pages[i].idx = 0;
     pcache.pages[i].valid = 0;
     pcache.pages[i].stamp = 0;
+    pcache.pages[i].data = 0;
   }
   pcache.clock = 0;
 }
@@ -55,6 +59,7 @@ pc_grab(struct vnode *vn, uint idx)
     struct pcpage *p = &pcache.pages[i];
     if(p->valid && p->vn == vn && p->idx == idx){
       victim = p;
+      pcache.hits++;
       break;
     }
   }
@@ -80,6 +85,7 @@ pc_grab(struct vnode *vn, uint idx)
   victim->vn = vn;
   victim->idx = idx;
   victim->valid = 0;
+  pcache.misses++;
   release(&pcache.lock);
   return victim;
 }
@@ -87,6 +93,11 @@ pc_grab(struct vnode *vn, uint idx)
 static int
 pc_fill(struct pcpage *p)
 {
+  if(p->data == 0){
+    p->data = kalloc();
+    if(p->data == 0)
+      return -1;
+  }
   memset(p->data, 0, BSIZE);
   int r = p->vn->ops->readat(p->vn, 0, (uint64)p->data, p->idx * BSIZE, BSIZE);
   if(r < 0)
@@ -176,8 +187,60 @@ pagecache_invalidate(struct vnode *vn)
       acquire(&p->lock);
       p->valid = 0;
       p->vn = 0;
+      if(p->data){
+        kfree(p->data);
+        p->data = 0;
+      }
       release(&p->lock);
     }
   }
+  release(&pcache.lock);
+}
+
+// CLOCK-like reclaim: free up to target cached pages; return reclaimed count.
+int
+pagecache_reclaim(int target)
+{
+  int reclaimed = 0;
+  while(reclaimed < target){
+    struct pcpage *victim = 0;
+    uint64 oldest = ~0ULL;
+    acquire(&pcache.lock);
+    for(int i = 0; i < NPCACHE; i++){
+      struct pcpage *p = &pcache.pages[i];
+      if(p->valid && p->data && p->stamp < oldest){
+        oldest = p->stamp;
+        victim = p;
+      }
+    }
+    if(victim)
+      acquire(&victim->lock);
+    release(&pcache.lock);
+    if(victim == 0)
+      break;
+    if(!victim->valid || victim->data == 0){
+      release(&victim->lock);
+      break;
+    }
+    kfree(victim->data);
+    victim->data = 0;
+    victim->valid = 0;
+    victim->vn = 0;
+    reclaimed++;
+    acquire(&pcache.lock);
+    pcache.evicted++;
+    release(&pcache.lock);
+    release(&victim->lock);
+  }
+  return reclaimed;
+}
+
+void
+pagecache_stats(uint64 *hits, uint64 *misses, uint64 *evicted)
+{
+  acquire(&pcache.lock);
+  *hits = pcache.hits;
+  *misses = pcache.misses;
+  *evicted = pcache.evicted;
   release(&pcache.lock);
 }

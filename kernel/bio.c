@@ -27,7 +27,7 @@
 // Maintains original sleeplock semantics for callers.
 struct {
   struct spinlock lock;
-  struct buf buf[NBUF];
+  struct buf *buf;
   struct buf head;                 // MRU/LRU list head (circular)
   // Simple fixed-size hash buckets; choose a small prime or power-of-two-1.
   // 31 buckets gives decent spread for small NBUF.
@@ -86,6 +86,14 @@ binit(void)
   // Create linked list of buffers
   bcache.head.prev = &bcache.head;
   bcache.head.next = &bcache.head;
+  int bytes = sizeof(struct buf) * NBUF;
+  int order = 0;
+  while(((1 << order) * PGSIZE) < bytes)
+    order++;
+  bcache.buf = alloc_pages(order);
+  if(bcache.buf == 0)
+    panic("binit alloc");
+  memset(bcache.buf, 0, bytes);
   for(int i = 0; i < NBUCKET; i++)
     bcache.buckets[i] = 0;
   for(b = bcache.buf; b < bcache.buf+NBUF; b++){
@@ -200,4 +208,3 @@ bunpin(struct buf *b) {
   b->refcnt--;
   release(&bcache.lock);
 }
-

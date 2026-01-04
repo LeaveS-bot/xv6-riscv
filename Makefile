@@ -25,6 +25,7 @@ OBJS = \
   $K/file.o \
   $K/pagecache.o \
   $K/pipe.o \
+  $K/slab.o \
   $K/vfs.o \
   $K/vfs_xv6.o \
   $K/fat32.o \
@@ -158,6 +159,9 @@ UPROGS=\
 	$U/_dorphan\
 	$U/_pthread_test\
 	$U/_cow_test\
+	$U/_meminfo\
+	$U/_pctool\
+	$U/_meminfo\
 
 fs.img: mkfs/mkfs README $(UPROGS)
 	mkfs/mkfs fs.img README $(UPROGS)
@@ -174,7 +178,9 @@ fs_fat32.img: mkfat32/mkfat32 $(UPROGS)
 		user/_mkdir:mkdir \
 		user/_echo:echo \
 		user/_cat:cat \
-		user/_rm:rm
+		user/_rm:rm \
+		user/_meminfo:meminfo \
+		user/_pctool:pctool
 
 -include kernel/*.d user/*.d
 

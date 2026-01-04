@@ -12,6 +12,7 @@
  * the kernel's page table.
  */
 pagetable_t kernel_pagetable;
+static char *zero_page;
 
 extern char etext[];  // kernel.ld sets this to end of kernel code.
 
@@ -39,7 +40,22 @@ kvmmake(void)
   kvmmap(kpgtbl, KERNBASE, KERNBASE, (uint64)etext-KERNBASE, PTE_R | PTE_X);
 
   // map kernel data and the physical RAM we'll make use of.
-  kvmmap(kpgtbl, (uint64)etext, (uint64)etext, PHYSTOP-(uint64)etext, PTE_R | PTE_W);
+  uint64 data_start = PGROUNDUP((uint64)etext);
+  uint64 data_end = PHYSTOP;
+  // map head until 2MB aligned
+  uint64 head_end = HUGEPGROUNDUP(data_start);
+  if(head_end > data_end) head_end = data_end;
+  if(head_end > data_start)
+    kvmmap(kpgtbl, data_start, data_start, head_end - data_start, PTE_R | PTE_W);
+  // map bulk with 2MB pages for fewer TLB entries
+  uint64 bulk_start = HUGEPGROUNDDOWN(head_end);
+  uint64 bulk_end = HUGEPGROUNDDOWN(data_end);
+  for(uint64 a = bulk_start; a + HUGEPGSIZE <= bulk_end; a += HUGEPGSIZE){
+    kvmmap_huge(kpgtbl, a, a, HUGEPGSIZE, PTE_R | PTE_W | PTE_G);
+  }
+  // tail
+  if(bulk_end < data_end)
+    kvmmap(kpgtbl, bulk_end, bulk_end, data_end - bulk_end, PTE_R | PTE_W);
 
   // map the trampoline for trap entry/exit to
   // the highest virtual address in the kernel.
@@ -61,10 +77,24 @@ kvmmap(pagetable_t kpgtbl, uint64 va, uint64 pa, uint64 sz, int perm)
     panic("kvmmap");
 }
 
+// map with 2MB superpages; va/pa/size must be 2MB-aligned.
+void
+kvmmap_huge(pagetable_t kpgtbl, uint64 va, uint64 pa, uint64 sz, int perm)
+{
+  if((va % HUGEPGSIZE) != 0 || (pa % HUGEPGSIZE) != 0 || (sz % HUGEPGSIZE) != 0)
+    panic("kvmmap_huge align");
+  if(mappages_huge(kpgtbl, va, sz, pa, perm) != 0)
+    panic("kvmmap_huge");
+}
+
 // Initialize the kernel_pagetable, shared by all CPUs.
 void
 kvminit(void)
 {
+  zero_page = kalloc();
+  if(zero_page == 0)
+    panic("zero page");
+  memset(zero_page, 0, PGSIZE);
   kernel_pagetable = kvmmake();
 }
 
@@ -173,6 +203,40 @@ mappages(pagetable_t pagetable, uint64 va, uint64 size, uint64 pa, int perm)
       break;
     a += PGSIZE;
     pa += PGSIZE;
+  }
+  return 0;
+}
+
+// Map using 2MB superpages at level-1; va/pa/size must be 2MB-aligned.
+int
+mappages_huge(pagetable_t pagetable, uint64 va, uint64 size, uint64 pa, int perm)
+{
+  if((va % HUGEPGSIZE) != 0 || (pa % HUGEPGSIZE) != 0 || (size % HUGEPGSIZE) != 0)
+    return -1;
+  uint64 a, last;
+  a = va;
+  last = va + size - HUGEPGSIZE;
+  for(;;){
+    // walk to level-1
+    pte_t *pte2 = &pagetable[PX(2, a)];
+    pagetable_t pt1;
+    if(*pte2 & PTE_V){
+      pt1 = (pagetable_t)PTE2PA(*pte2);
+    } else {
+      pt1 = (pagetable_t)kalloc();
+      if(pt1 == 0) return -1;
+      memset(pt1, 0, PGSIZE);
+      *pte2 = PA2PTE(pt1) | PTE_V;
+    }
+    pte_t *pte1 = &pt1[PX(1, a)];
+    if(*pte1 & PTE_V)
+      panic("mappages_huge: remap");
+    *pte1 = PA2PTE(pa) | perm | PTE_V;
+
+    if(a == last)
+      break;
+    a += HUGEPGSIZE;
+    pa += HUGEPGSIZE;
   }
   return 0;
 }
@@ -446,7 +510,6 @@ copyinstr(pagetable_t pagetable, char *dst, uint64 srcva, uint64 max)
 uint64
 vmfault(pagetable_t pagetable, uint64 va, int read)
 {
-  uint64 mem;
   struct proc *p = myproc();
 
   if (va >= getprocsz(p))
@@ -460,15 +523,23 @@ vmfault(pagetable_t pagetable, uint64 va, int read)
     }
     return 0;
   }
-  mem = (uint64) kalloc();
-  if(mem == 0)
-    return 0;
-  memset((void *) mem, 0, PGSIZE);
-  if (mappages(p->pagetable, va, PGSIZE, mem, PTE_W|PTE_U|PTE_R) != 0) {
-    kfree((void *)mem);
-    return 0;
+  if(read){
+    // map shared zero page as COW; first write will fault and copy
+    if(mappages(p->pagetable, va, PGSIZE, (uint64)zero_page, PTE_U|PTE_R|PTE_COW) != 0){
+      return 0;
+    }
+    return (uint64)zero_page;
+  } else {
+    uint64 mem = (uint64) kalloc();
+    if(mem == 0)
+      return 0;
+    memset((void *) mem, 0, PGSIZE);
+    if (mappages(p->pagetable, va, PGSIZE, mem, PTE_W|PTE_U|PTE_R) != 0) {
+      kfree((void *)mem);
+      return 0;
+    }
+    return mem;
   }
-  return mem;
 }
 
 int

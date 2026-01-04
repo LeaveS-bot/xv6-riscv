@@ -46,6 +46,7 @@ fsinit(int dev) {
 
   // 先尝试挂载 FAT32，成功则直接作为根文件系统。 //史方荣改的
   if(fat32_mount(dev, &root) == 0){
+    printf("fsinit: FAT32 root_cluster=%d\n", fat32_root_cluster());
     vfs_set_root(root);
     initlog_disabled(); //史方荣改的：FAT32 不使用日志，初始化空锁避免 begin_op 卡住
     printf("fsinit: mounted FAT32 as root\n"); // 保留成功信息

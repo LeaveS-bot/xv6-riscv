@@ -6,6 +6,7 @@
 #include "spinlock.h"
 #include "proc.h"
 #include "vm.h"
+#include "meminfo.h"
 
 uint64
 sys_exit(void)
@@ -106,4 +107,69 @@ sys_uptime(void)
   xticks = ticks;
   release(&tickslock);
   return xticks;
+}
+
+// Return basic memory statistics.
+uint64
+sys_meminfo(void)
+{
+  uint64 uptr;
+  argaddr(0, &uptr);
+  struct meminfo mi;
+  kmem_stats(&mi);
+  if(copyout(myproc()->pagetable, uptr, (char*)&mi, sizeof(mi)) < 0)
+    return -1;
+  return 0;
+}
+
+// Map n huge pages (2MB each) at the end of process memory; returns start va.
+uint64
+sys_maphuge(void)
+{
+  int n;
+  argint(0, &n);
+  if(n <= 0 || n > 16) // simple guard
+    return -1;
+  struct proc *p = myproc();
+  uint64 sz = getprocsz(p);
+  uint64 start = HUGEPGROUNDUP(sz);
+  uint64 end = start + (uint64)n * HUGEPGSIZE;
+  if(end > TRAPFRAME)
+    return -1;
+  for(int i = 0; i < n; i++){
+    void *pa = alloc_pages(9); // 2MB
+    if(pa == 0)
+      return -1;
+    if(mappages_huge(p->pagetable, start + (uint64)i * HUGEPGSIZE, HUGEPGSIZE, (uint64)pa, PTE_R|PTE_W|PTE_U) < 0)
+      return -1;
+  }
+  setprocsz(p, end);
+  return start;
+}
+
+// Page cache stats: fill meminfo-like struct with only cache counters.
+uint64
+sys_pcstat(void)
+{
+  uint64 uptr;
+  argaddr(0, &uptr);
+  struct meminfo mi;
+  // reuse kmem_stats but only interested in pc_* fields
+  kmem_stats(&mi);
+  // clear unrelated fields for clarity
+  mi.total_pages = mi.free_pages = mi.slab_pages = mi.slab_objects = 0;
+  if(copyout(myproc()->pagetable, uptr, (char*)&mi, sizeof(mi)) < 0)
+    return -1;
+  return 0;
+}
+
+// Manual page cache reclaim; returns reclaimed count.
+uint64
+sys_pcreclaim(void)
+{
+  int n;
+  argint(0, &n);
+  if(n <= 0)
+    return 0;
+  return pagecache_reclaim(n);
 }
