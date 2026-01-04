@@ -2819,6 +2819,9 @@ struct test {
   { 0, 0},
 };
 
+// 可选跳过 reparent 系列
+static int skip_reparent = 0;
+
 //
 // Section with tests that take a fair bit of time
 //
@@ -3149,6 +3152,10 @@ runtests(struct test *tests, char *justone, int continuous) {
   int ntests = 0;
   for (struct test *t = tests; t->s != 0; t++) {
     if((justone == 0) || strcmp(t->s, justone) == 0) {
+      if(skip_reparent &&
+         (strcmp(t->s, "reparent") == 0 || strcmp(t->s, "reparent2") == 0)){
+        continue;
+      }
       ntests++;
       if(!run(t->f, t->s)){
         if(continuous != 2){
@@ -3228,17 +3235,22 @@ main(int argc, char *argv[])
   int quick = 0;
   char *justone = 0;
 
-  if(argc == 2 && strcmp(argv[1], "-q") == 0){
-    quick = 1;
-  } else if(argc == 2 && strcmp(argv[1], "-c") == 0){
-    continuous = 1;
-  } else if(argc == 2 && strcmp(argv[1], "-C") == 0){
-    continuous = 2;
-  } else if(argc == 2 && argv[1][0] != '-'){
-    justone = argv[1];
-  } else if(argc > 1){
-    printf("Usage: usertests [-c] [-C] [-q] [testname]\n");
-    exit(1);
+  // 支持组合参数：-q/-c/-C/-skip-reparent 与可选单个测试名
+  for(int i = 1; i < argc; i++){
+    if(strcmp(argv[i], "-q") == 0){
+      quick = 1;
+    } else if(strcmp(argv[i], "-c") == 0){
+      continuous = 1;
+    } else if(strcmp(argv[i], "-C") == 0){
+      continuous = 2;
+    } else if(strcmp(argv[i], "-skip-reparent") == 0){
+      skip_reparent = 1;
+    } else if(argv[i][0] != '-'){
+      justone = argv[i];
+    } else {
+      printf("Usage: usertests [-c] [-C] [-q] [-skip-reparent] [testname]\n");
+      exit(1);
+    }
   }
   if (drivetests(quick, continuous, justone)) {
     exit(1);

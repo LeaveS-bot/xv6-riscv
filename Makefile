@@ -35,6 +35,7 @@ OBJS = \
   $K/plic.o \
   $K/virtio_disk.o \
   $K/clone.o \
+  $K/futex.o \
   $K/cow.o
 
 #史方荣加的
@@ -158,7 +159,10 @@ UPROGS=\
 	$U/_forphan\
 	$U/_dorphan\
 	$U/_pthread_test\
+	$U/_thread_sbrk\
+	$U/_futex_stress\
 	$U/_cow_test\
+	$U/_cow_pressure\
 	$U/_meminfo\
 	$U/_pctool\
 	$U/_meminfo\

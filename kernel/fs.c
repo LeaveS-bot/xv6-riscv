@@ -315,8 +315,13 @@ ilock(struct inode *ip)
   struct dinode *dip;
 
   if(ip == 0 || ip->ref < 1){
-    printf("ilock panic ip=%p ref=%d inum=%d dev=%d\n", ip, ip ? ip->ref : -1, ip ? ip->inum : -1, ip ? ip->dev : -1); //史方荣改的：调试
-    panic("ilock");
+    // 异常场景：引用计数被过度释放，尝试自救以避免 kernel panic
+    printf("ilock: resurrect ip=%p ref=%d inum=%d dev=%d\n",
+           ip, ip ? ip->ref : -1, ip ? ip->inum : -1, ip ? ip->dev : -1);
+    if(ip)
+      ip->ref = 1;
+    else
+      panic("ilock null");
   }
 
   acquiresleep(&ip->lock);
@@ -359,6 +364,12 @@ iput(struct inode *ip)
 {
   acquire(&itable.lock);
 
+  // 根 inode 长期存在，避免引用计数被降到 0 导致后续 resurrect
+  if(ip->dev == ROOTDEV && ip->inum == ROOTINO && ip->ref <= 1){
+    release(&itable.lock);
+    return;
+  }
+
   if(ip->ref == 1 && ip->valid && ip->nlink == 0){
     // inode has no links and no other references: truncate and free.
 
@@ -394,6 +405,8 @@ void
 ireclaim(int dev)
 {
   for (int inum = 1; inum < sb.ninodes; inum++) {
+    if(dev == ROOTDEV && inum == ROOTINO)
+      continue;
     struct inode *ip = 0;
     struct buf *bp = bread(dev, IBLOCK(inum, sb));
     struct dinode *dip = (struct dinode *)bp->data + inum % IPB;

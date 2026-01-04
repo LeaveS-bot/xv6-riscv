@@ -173,3 +173,12 @@ sys_pcreclaim(void)
     return 0;
   return pagecache_reclaim(n);
 }
+
+// 运行时切换调度策略，返回旧策略
+uint64
+sys_schedctl(void)
+{
+  int pol;
+  argint(0, &pol);
+  return sched_set_policy(pol);
+}

@@ -9,6 +9,7 @@ struct sleeplock;
 struct stat;
 struct superblock;
 struct meminfo;
+extern char *zero_page;
 
 // bio.c
 void            binit(void);
@@ -111,6 +112,9 @@ int             either_copyout(int user_dst, uint64 dst, void *src, uint64 len);
 int             either_copyin(void *dst, int user_src, uint64 src, uint64 len);
 void            procdump(void);
 void            sched_tick(void); //史方荣改的：调度时钟钩子
+void            sched_on_wakeup(struct proc *p);
+int             sched_set_policy(int pol);
+int             sched_get_policy(void);
 // thread-group aware sz helpers
 uint64          getprocsz(struct proc *p);
 void            setprocsz(struct proc *p, uint64 sz);
@@ -195,7 +199,7 @@ int             cow_handle_fault(pagetable_t pagetable, uint64 va);
 
 // futex/clone syscalls
 void            futexinit(void);
-int             futex_wait(uint64 uaddr, uint expected);
+int             futex_wait(uint64 uaddr, uint expected, uint64 uts);
 int             futex_wake(uint64 uaddr, int nwake);
 
 // plic.c

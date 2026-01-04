@@ -111,6 +111,8 @@ extern uint64 sys_meminfo(void);
 extern uint64 sys_maphuge(void);
 extern uint64 sys_pcstat(void);
 extern uint64 sys_pcreclaim(void);
+extern uint64 sys_futex(void);
+extern uint64 sys_schedctl(void);
 // new thread syscalls
 extern uint64 sys_clone(void);
 extern uint64 sys_join(void);
@@ -140,6 +142,7 @@ static uint64 (*syscalls[])(void) = {
 [SYS_link]    sys_link,
 [SYS_mkdir]   sys_mkdir,
 [SYS_close]       sys_close,
+[SYS_futex]       sys_futex,
 [SYS_clone]       sys_clone,
 [SYS_join]        sys_join,
 [SYS_thread_exit] sys_thread_exit,
@@ -153,6 +156,7 @@ static uint64 (*syscalls[])(void) = {
 [SYS_maphuge]     sys_maphuge,
 [SYS_pcstat]      sys_pcstat,
 [SYS_pcreclaim]   sys_pcreclaim,
+[SYS_schedctl]    sys_schedctl,
 };
 
 void

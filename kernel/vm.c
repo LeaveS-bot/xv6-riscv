@@ -12,7 +12,7 @@
  * the kernel's page table.
  */
 pagetable_t kernel_pagetable;
-static char *zero_page;
+char *zero_page;
 
 extern char etext[];  // kernel.ld sets this to end of kernel code.
 
@@ -273,12 +273,13 @@ uvmunmap(pagetable_t pagetable, uint64 va, uint64 npages, int do_free)
       continue;
     if(do_free){
       uint64 pa = PTE2PA(*pte);
+      int is_zero = (pa == (uint64)zero_page);
       // COW-aware free: drop refcount and free when last reference
       if(cow_getref(pa) > 0){
-        if(cow_decref(pa) == 0){
+        if(cow_decref(pa) == 0 && !is_zero){
           kfree((void*)pa);
         }
-      } else {
+      } else if(!is_zero) {
         kfree((void*)pa);
       }
     }

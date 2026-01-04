@@ -120,4 +120,7 @@ struct proc {
   // Threads
   int isthread;                // 是否为 clone 创建的线程（共享地址空间）
   struct tgroup *tg;           // 线程组（共享页表/大小/引用计数）
+  // futex 等待链
+  void *futex_addr;
+  struct proc *futex_next;
 };

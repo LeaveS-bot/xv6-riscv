@@ -3,6 +3,7 @@
 struct stat;
 struct statfs; //史方荣改的
 struct meminfo;
+struct timespec;
 
 // system calls
 int fork(void);
@@ -26,6 +27,7 @@ int getpid(void);
 char* sys_sbrk(int,int);
 int pause(int);
 int uptime(void);
+int futex(void *uaddr, int op, int val, const struct timespec *timeout, void *uaddr2, int val3);
 // thread/futex syscalls
 int clone(void (*fn)(void*), void *arg, void *stack);
 int join(int tid, void **retval);
@@ -42,6 +44,11 @@ int meminfo(struct meminfo *mi);
 uint64 maphuge(int n);
 int pcstat(struct meminfo *mi);
 int pcreclaim(int n);
+int schedctl(int pol);
+
+// 调度策略参数（与内核保持一致）
+#define SCHED_MLFQ 0
+#define SCHED_FAIR 1
 
 // ulib.c
 int stat(const char*, struct stat*);

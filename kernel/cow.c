@@ -7,6 +7,19 @@
 #include "proc.h"
 #include "defs.h"
 
+extern struct proc proc[NPROC];
+
+static void
+kill_tgroup(struct tgroup *tg)
+{
+  if(tg == 0)
+    return;
+  for(struct proc *p = proc; p < &proc[NPROC]; p++){
+    if(p->tg == tg){
+      setkilled(p);
+    }
+  }
+}
 static struct {
   struct spinlock lock;
   int refs[(PHYSTOP - KERNBASE) / PGSIZE];
@@ -83,9 +96,24 @@ int cow_handle_fault(pagetable_t pagetable, uint64 va) {
     kfree(mem);
     return 0;
   }
-  if(cow_decref(pa) == 0){
+  // 如果当前进程属于线程组，把新页同步到其它线程页表，确保写时复制后线程仍共享
+  struct proc *p = myproc();
+  if(p && p->tg){
+    for(struct proc *m = proc; m < &proc[NPROC]; m++){
+      if(m == p || m->tg != p->tg)
+        continue;
+      acquire(&m->lock);
+      uvmunmap(m->pagetable, PGROUNDDOWN(va), 1, 1);
+      if(mappages(m->pagetable, PGROUNDDOWN(va), PGSIZE, (uint64)mem, flags) != 0){
+        release(&m->lock);
+        kill_tgroup(p->tg);
+        return (uint64)mem;
+      }
+      release(&m->lock);
+    }
+  }
+  if(pa != (uint64)zero_page && cow_decref(pa) == 0){
     kfree((void*)pa);
   }
   return (uint64)mem;
 }
-

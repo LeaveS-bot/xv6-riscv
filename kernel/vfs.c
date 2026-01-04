@@ -41,6 +41,11 @@ vfs_init(void)
 void
 vfs_set_root(struct vnode *v)
 {
+  // 持有一份全局引用，避免无人引用时被回收
+  if(v)
+    vref(v);
+  if(vfs_root)
+    vput(vfs_root);
   vfs_root = v;
 }
 

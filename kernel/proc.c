@@ -59,7 +59,7 @@ sched_init_proc(struct proc *p)
 }
 
 // 史方荣改的：唤醒时重置优先级
-static void
+void
 sched_on_wakeup(struct proc *p)
 {
   p->sched_queue = 0;
@@ -106,6 +106,22 @@ sched_better(struct proc *a, struct proc *b)
   if(a->vruntime != b->vruntime)
     return a->vruntime < b->vruntime;
   return a->pid < b->pid;
+}
+
+int
+sched_set_policy(int pol)
+{
+  if(pol != SCHED_MLFQ && pol != SCHED_FAIR)
+    return -1;
+  int old = sched_policy;
+  sched_policy = pol;
+  return old;
+}
+
+int
+sched_get_policy(void)
+{
+  return sched_policy;
 }
 
 // Allocate a page for each process's kernel stack.
@@ -241,7 +257,6 @@ freeproc(struct proc *p)
   if(p->trapframe)
     kfree((void*)p->trapframe);
   p->trapframe = 0;
-  // If part of a thread group sharing a pagetable, free only when last leaves
   if(p->pagetable){
     if(p->tg && p->pagetable == p->tg->pagetable){
       acquire(&p->tg->lock);
@@ -256,6 +271,15 @@ freeproc(struct proc *p)
       }
     } else {
       proc_freepagetable(p->pagetable, p->sz);
+      if(p->tg){
+        acquire(&p->tg->lock);
+        p->tg->refcnt--;
+        int last = (p->tg->refcnt == 0);
+        release(&p->tg->lock);
+        if(last){
+          kfree(p->tg);
+        }
+      }
     }
   }
   p->pagetable = 0;
@@ -273,6 +297,8 @@ freeproc(struct proc *p)
   p->time_slice = 0;  //史方荣改的
   p->vruntime = 0;    //史方荣改的
   p->runticks = 0;    //史方荣改的
+  p->futex_addr = 0;
+  p->futex_next = 0;
 }
 
 // Create a user page table for a given process, with no user memory,
@@ -336,6 +362,50 @@ userinit(void)
   release(&p->lock);
 }
 
+// 将 size 同步给线程组中所有线程
+static void
+tgroup_set_size(struct tgroup *tg, uint64 sz)
+{
+  acquire(&tg->lock);
+  tg->sz = sz;
+  release(&tg->lock);
+  for(struct proc *m = proc; m < &proc[NPROC]; m++){
+    if(m->tg == tg){
+      m->sz = sz;
+    }
+  }
+}
+
+// 为线程组所有成员在 va 处建立同一物理页映射
+static int
+tgroup_map_page_others(struct tgroup *tg, struct proc *owner, uint64 va, uint64 pa, int perm)
+{
+  for(struct proc *m = proc; m < &proc[NPROC]; m++){
+    if(m == owner || m->tg != tg)
+      continue;
+    acquire(&m->lock);
+    if(mappages(m->pagetable, va, PGSIZE, pa, perm) != 0){
+      release(&m->lock);
+      return -1;
+    }
+    release(&m->lock);
+  }
+  return 0;
+}
+
+// 在所有线程上卸载一段映射（可用于 shrink 或失败回滚）
+static void
+tgroup_unmap(struct tgroup *tg, uint64 va, int npages)
+{
+  for(struct proc *m = proc; m < &proc[NPROC]; m++){
+    if(m->tg != tg)
+      continue;
+    acquire(&m->lock);
+    uvmunmap(m->pagetable, va, npages, 1);
+    release(&m->lock);
+  }
+}
+
 // Grow or shrink user memory by n bytes.
 // Return 0 on success, -1 on failure.
 int
@@ -344,18 +414,60 @@ growproc(int n)
   uint64 sz;
   struct proc *p = myproc();
 
-  sz = getprocsz(p);
-  if(n > 0){
-    if(sz + n > TRAPFRAME) {
-      return -1;
+  if(p->tg == 0){
+    sz = getprocsz(p);
+    if(n > 0){
+      if(sz + n > TRAPFRAME) {
+        return -2; // 溢出
+      }
+      if((sz = uvmalloc(p->pagetable, sz, sz + n, PTE_W)) == 0) {
+        return -3; // 内存不足
+      }
+    } else if(n < 0){
+      sz = uvmdealloc(p->pagetable, sz, sz + n);
     }
-    if((sz = uvmalloc(p->pagetable, sz, sz + n, PTE_W)) == 0) {
-      return -1;
+    setprocsz(p, sz);
+    return 0;
+  }
+
+  // 线程组共享：把新增/删除的页同步映射给所有线程
+  uint64 oldsz = getprocsz(p);
+  long long newsize_signed = (long long)oldsz + n;
+  if(newsize_signed < 0)
+    return -1;
+  uint64 newsz = (uint64)newsize_signed;
+  if(newsz > TRAPFRAME)
+    return -2;
+  if(n > 0){
+    uint64 a;
+    uint64 start = PGROUNDUP(oldsz);
+    for(a = start; a < newsz; a += PGSIZE){
+      char *mem = kalloc();
+      if(mem == 0){
+        tgroup_unmap(p->tg, start, (a - start)/PGSIZE);
+        return -3;
+      }
+      memset(mem, 0, PGSIZE);
+      // 先给当前线程建立映射，再同步到其它线程
+      if(mappages(p->pagetable, a, PGSIZE, (uint64)mem, PTE_R|PTE_W|PTE_U) != 0){
+        kfree(mem);
+        tgroup_unmap(p->tg, start, (a - start)/PGSIZE);
+        return -3;
+      }
+      if(tgroup_map_page_others(p->tg, p, a, (uint64)mem, PTE_R|PTE_W|PTE_U) < 0){
+        tgroup_unmap(p->tg, start, (a - start)/PGSIZE + 1);
+        return -3;
+      }
     }
   } else if(n < 0){
-    sz = uvmdealloc(p->pagetable, sz, sz + n);
+    uint64 start = PGROUNDUP(newsz);
+    uint64 end = PGROUNDUP(oldsz);
+    if(end > start){
+      int npages = (end - start) / PGSIZE;
+      tgroup_unmap(p->tg, start, npages);
+    }
   }
-  setprocsz(p, sz);
+  tgroup_set_size(p->tg, newsz);
   return 0;
 }
 
@@ -804,6 +916,8 @@ procdump(void)
     else
       state = "???";
     printf("%d %s %s", p->pid, state, p->name);
+    if(p->isthread)
+      printf(" [thr tg=%p]", p->tg);
     printf("\n");
   }
 }
@@ -819,9 +933,8 @@ uint64 getprocsz(struct proc *p){
 }
 void setprocsz(struct proc *p, uint64 sz){
   if(p->tg){
-    acquire(&p->tg->lock);
-    p->tg->sz = sz;
-    release(&p->tg->lock);
+    tgroup_set_size(p->tg, sz);
+    return;
   }
   p->sz = sz;
 }
