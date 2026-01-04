@@ -7,6 +7,7 @@
 #include "proc.h"
 #include "vm.h"
 #include "meminfo.h"
+#include "vmmapinfo.h"
 
 uint64
 sys_exit(void)
@@ -118,6 +119,37 @@ sys_meminfo(void)
   struct meminfo mi;
   kmem_stats(&mi);
   if(copyout(myproc()->pagetable, uptr, (char*)&mi, sizeof(mi)) < 0)
+    return -1;
+  return 0;
+}
+
+// Query mapping info for a user virtual address (debugging/experiments).
+uint64
+sys_vmmapinfo(void)
+{
+  uint64 uva, uptr;
+  argaddr(0, &uva);
+  argaddr(1, &uptr);
+
+  struct proc *p = myproc();
+  struct vmmapinfo mi;
+  memset(&mi, 0, sizeof(mi));
+
+  uint64 va = PGROUNDDOWN(uva);
+  mi.va = va;
+
+  pte_t *pte = walk(p->pagetable, va, 0);
+  if(pte == 0 || (*pte & PTE_V) == 0){
+    mi.present = 0;
+  } else {
+    mi.present = 1;
+    mi.flags = PTE_FLAGS(*pte);
+    mi.pa = PTE2PA(*pte);
+    mi.is_zero = (mi.pa == (uint64)zero_page);
+    mi.cow_ref = cow_getref(mi.pa);
+  }
+
+  if(copyout(p->pagetable, uptr, (char*)&mi, sizeof(mi)) < 0)
     return -1;
   return 0;
 }

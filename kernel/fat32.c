@@ -584,8 +584,6 @@ fat_lookup(struct vnode *d, const char *name, struct vnode **out)
   if(dn->first_cluster == 0){
     // 防御性修正：某些节点若意外丢失簇号，回退到根簇
     dn->first_cluster = fs->bpb.root_cluster;
-    if(myproc() && myproc()->pid == 1)
-      printf("fat_lookup: first_cluster reset to root for name=%s dev=%d\n", name, fs->dev);
   }
   uint clus = dn->first_cluster;
   uint bytes_per_clus = fs->spc * fs->bps;
@@ -626,8 +624,6 @@ fat_lookup(struct vnode *d, const char *name, struct vnode **out)
     int entries = bytes_per_clus / sizeof(struct fat_dirent);
     for(int idx = 0; idx < entries; idx++, de++){
       if(de->name[0] == 0x00){
-        if(myproc() && myproc()->pid == 1)
-          printf("fat_lookup: not found name=%s at cluster %d off %lu\n", name, clus, (uint64)(off_base + idx * sizeof(*de)));
         brelse(bp);
         return -1;
       }
@@ -682,8 +678,6 @@ fat_lookup(struct vnode *d, const char *name, struct vnode **out)
     clus = next;
     off_base += bytes_per_clus;
   }
-  if(myproc() && myproc()->pid == 1)
-    printf("fat_lookup: not found name=%s startclus=%d\n", name, dn->first_cluster);
   return -1;
 }
 

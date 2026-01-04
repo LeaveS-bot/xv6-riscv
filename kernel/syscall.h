@@ -37,3 +37,4 @@
 #define SYS_pcstat 34    // 页面缓存统计
 #define SYS_pcreclaim 35 // 手动回收页面缓存
 #define SYS_schedctl 36  // 运行时调度策略切换
+#define SYS_vmmapinfo 37 // 虚拟地址映射信息（调试/实验）

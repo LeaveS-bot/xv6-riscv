@@ -68,9 +68,15 @@ usertrap(void)
     syscall();
   } else if((which_dev = devintr()) != 0){
     // ok
-  } else if((r_scause() == 15 || r_scause() == 13) &&
-            vmfault(p->pagetable, r_stval(), (r_scause() == 13)? 1 : 0) != 0) {
-    // page fault on lazily-allocated page
+  } else if(r_scause() == 15 || r_scause() == 13){
+    // 用户态 page fault：可能是 lazy allocation，或 COW 写入分裂，或非法访问（应直接杀进程）。
+    int is_read = (r_scause() == 13);
+    if(vmfault(p->pagetable, r_stval(), is_read) != 0){
+      // handled
+    } else {
+      // 非法地址/缺页处理失败：直接结束进程即可，避免在预期的负例测试中刷屏。
+      setkilled(p);
+    }
   } else {
     printf("usertrap(): unexpected scause 0x%lx pid=%d\n", r_scause(), p->pid);
     printf("            sepc=0x%lx stval=0x%lx\n", r_sepc(), r_stval());

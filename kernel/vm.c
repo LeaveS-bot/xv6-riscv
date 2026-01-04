@@ -26,6 +26,8 @@ kvmmake(void)
 
   kpgtbl = (pagetable_t) kalloc();
   memset(kpgtbl, 0, PGSIZE);
+  // 让 mappages() 能识别“这是内核页表构建阶段”，避免把内核映射计入用户页引用计数。
+  kernel_pagetable = kpgtbl;
 
   // uart registers
   kvmmap(kpgtbl, UART0, UART0, PGSIZE, PTE_R | PTE_W);
@@ -195,8 +197,10 @@ mappages(pagetable_t pagetable, uint64 va, uint64 size, uint64 pa, int perm)
     if(*pte & PTE_V)
       panic("mappages: remap");
     *pte = PA2PTE(pa) | perm | PTE_V;
-    // Track user mappings for COW refcounts
-    if(perm & PTE_U){
+    // Track user-space mappings for refcount/COW bookkeeping.
+    // 注意：不能仅依赖 PTE_U（guard page 会清掉 PTE_U，但仍是用户地址空间的一部分，
+    // fork/exit/unmap 仍需要正确引用计数）；也不能对内核页表(kpgtbl)计数。
+    if(pagetable != kernel_pagetable && a < TRAPFRAME){
       cow_incref(pa);
     }
     if(a == last)

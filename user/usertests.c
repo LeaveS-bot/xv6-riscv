@@ -2821,6 +2821,15 @@ struct test {
 
 // 可选跳过 reparent 系列
 static int skip_reparent = 0;
+static int only_lazy = 0;
+
+static struct test lazytests[] = {
+  {lazy_alloc, "lazy_alloc"},
+  {lazy_unmap, "lazy_unmap"},
+  {lazy_copy, "lazy_copy"},
+  {lazy_sbrk, "lazy_sbrk"},
+  {0, 0},
+};
 
 //
 // Section with tests that take a fair bit of time
@@ -3194,7 +3203,13 @@ drivetests(int quick, int continuous, char *justone) {
     int free1 = 0;
     int ntests = 0;
     int n;
-    n = runtests(quicktests, justone, continuous);
+    if(only_lazy){
+      if(justone == 0)
+        printf("usertests lazy tests starting\n");
+      n = runtests(lazytests, justone, continuous);
+    } else {
+      n = runtests(quicktests, justone, continuous);
+    }
     if (n < 0) {
       if(continuous != 2) {
         return 1;
@@ -3245,10 +3260,13 @@ main(int argc, char *argv[])
       continuous = 2;
     } else if(strcmp(argv[i], "-skip-reparent") == 0){
       skip_reparent = 1;
+    } else if(strcmp(argv[i], "-only-lazy") == 0){
+      only_lazy = 1;
+      quick = 1;
     } else if(argv[i][0] != '-'){
       justone = argv[i];
     } else {
-      printf("Usage: usertests [-c] [-C] [-q] [-skip-reparent] [testname]\n");
+      printf("Usage: usertests [-c] [-C] [-q] [-skip-reparent] [-only-lazy] [testname]\n");
       exit(1);
     }
   }

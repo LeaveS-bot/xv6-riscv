@@ -57,3 +57,4 @@ entry("maphuge");
 entry("pcstat");
 entry("pcreclaim");
 entry("schedctl");
+entry("vmmapinfo");

@@ -72,7 +72,6 @@ int cow_uvmcopy(pagetable_t old, pagetable_t new, uint64 sz) {
     if(mappages(new, i, PGSIZE, pa, flags) != 0){
       goto err;
     }
-    cow_incref(pa);
   }
   return 0;
  err:

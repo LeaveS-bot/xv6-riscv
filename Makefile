@@ -110,12 +110,29 @@ $K/%.o: $K/%.S
 tags: $(OBJS)
 	etags kernel/*.S kernel/*.c
 
-ULIB = $U/ulib.o $U/usys.o $U/printf.o $U/umalloc.o $U/pthread.o $U/pthread_sync.o
+# 默认用户态库：尽量保持精简，避免所有用户程序体积膨胀导致 fs.img 装不下。
+ULIB = $U/ulib.o $U/usys.o $U/printf.o $U/umalloc.o
+PTHREADLIB = $U/pthread.o $U/pthread_sync.o
 
 _%: %.o $(ULIB) $U/user.ld
 	$(LD) $(LDFLAGS) -T $U/user.ld -o $@ $< $(ULIB)
 	$(OBJDUMP) -S $@ > $*.asm
 	$(OBJDUMP) -t $@ | sed '1,/SYMBOL TABLE/d; s/ .* / /; /^$$/d' > $*.sym
+
+$U/_pthread_test: $U/pthread_test.o $(ULIB) $(PTHREADLIB) $U/user.ld
+	$(LD) $(LDFLAGS) -T $U/user.ld -o $@ $< $(ULIB) $(PTHREADLIB)
+	$(OBJDUMP) -S $@ > $U/pthread_test.asm
+	$(OBJDUMP) -t $@ | sed '1,/SYMBOL TABLE/d; s/ .* / /; /^$$/d' > $U/pthread_test.sym
+
+$U/_thread_sbrk: $U/thread_sbrk.o $(ULIB) $(PTHREADLIB) $U/user.ld
+	$(LD) $(LDFLAGS) -T $U/user.ld -o $@ $< $(ULIB) $(PTHREADLIB)
+	$(OBJDUMP) -S $@ > $U/thread_sbrk.asm
+	$(OBJDUMP) -t $@ | sed '1,/SYMBOL TABLE/d; s/ .* / /; /^$$/d' > $U/thread_sbrk.sym
+
+$U/_futex_stress: $U/futex_stress.o $(ULIB) $(PTHREADLIB) $U/user.ld
+	$(LD) $(LDFLAGS) -T $U/user.ld -o $@ $< $(ULIB) $(PTHREADLIB)
+	$(OBJDUMP) -S $@ > $U/futex_stress.asm
+	$(OBJDUMP) -t $@ | sed '1,/SYMBOL TABLE/d; s/ .* / /; /^$$/d' > $U/futex_stress.sym
 
 $U/usys.S : $U/usys.pl
 	perl $U/usys.pl > $U/usys.S
@@ -163,6 +180,15 @@ UPROGS=\
 	$U/_futex_stress\
 	$U/_cow_test\
 	$U/_cow_pressure\
+	$U/_cow_fig31\
+	$U/_cow_fig32\
+	$U/_lazy_fig33\
+	$U/_sched_demo\
+	$U/_vfsrd\
+	$U/_fat32_check\
+	$U/_cow_exp9_1\
+	$U/_lazy_exp9_2\
+	$U/_pc_exp9_3\
 	$U/_meminfo\
 	$U/_pctool\
 	$U/_meminfo\
@@ -184,7 +210,12 @@ fs_fat32.img: mkfat32/mkfat32 $(UPROGS)
 		user/_cat:cat \
 		user/_rm:rm \
 		user/_meminfo:meminfo \
-		user/_pctool:pctool
+		user/_pctool:pctool \
+		user/_lazy_fig33:lazy_fig33 \
+		user/_sched_demo:sched_demo \
+		user/_vfsrd:vfsrd \
+		user/_fat32_check:fat32_check \
+		fat32.tag:fat32.tag
 
 -include kernel/*.d user/*.d
 

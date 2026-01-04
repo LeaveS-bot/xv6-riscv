@@ -3,6 +3,7 @@
 struct stat;
 struct statfs; //史方荣改的
 struct meminfo;
+struct vmmapinfo;
 struct timespec;
 
 // system calls
@@ -45,6 +46,7 @@ uint64 maphuge(int n);
 int pcstat(struct meminfo *mi);
 int pcreclaim(int n);
 int schedctl(int pol);
+int vmmapinfo(void *va, struct vmmapinfo *out);
 
 // 调度策略参数（与内核保持一致）
 #define SCHED_MLFQ 0
