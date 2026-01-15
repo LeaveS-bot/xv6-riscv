@@ -8,6 +8,7 @@
 #include "vm.h"
 #include "meminfo.h"
 #include "vmmapinfo.h"
+#include "net.h"
 
 uint64
 sys_exit(void)
@@ -213,4 +214,188 @@ sys_schedctl(void)
   int pol;
   argint(0, &pol);
   return sched_set_policy(pol);
+}
+
+// Send an ICMP echo request to the specified IPv4 (u32 big-endian).
+uint64
+sys_netping(void)
+{
+  int iparg;
+  argint(0, &iparg);
+  uint32 ip = (uint32)iparg;
+  uint8 dst[4];
+  dst[0] = (ip >> 24) & 0xff;
+  dst[1] = (ip >> 16) & 0xff;
+  dst[2] = (ip >> 8) & 0xff;
+  dst[3] = ip & 0xff;
+  if(net_send_ping(dst) < 0)
+    return -1;
+  return 0;
+}
+
+// Send one UDP datagram to dst_ip:dst_port with optional source port.
+uint64
+sys_udpsend(void)
+{
+  int iparg, dport, sport, len;
+  uint64 uaddr;
+  argint(0, &iparg);
+  argint(1, &dport);
+  argint(2, &sport);
+  argaddr(3, &uaddr);
+  argint(4, &len);
+
+  if(len < 0 || len > UDP_MAX_PAYLOAD)
+    return -1;
+
+  char *kbuf = 0;
+  if(len > 0){
+    kbuf = (char *)kmalloc(len);
+    if(!kbuf)
+      return -1;
+    if(copyin(myproc()->pagetable, kbuf, uaddr, len) < 0){
+      kmfree(kbuf);
+      return -1;
+    }
+  }
+
+  uint8 dst[4];
+  dst[0] = (iparg >> 24) & 0xff;
+  dst[1] = (iparg >> 16) & 0xff;
+  dst[2] = (iparg >> 8) & 0xff;
+  dst[3] = iparg & 0xff;
+
+  int r = net_udp_send(dst, (uint16)sport, (uint16)dport, kbuf, len);
+  if(kbuf)
+    kmfree(kbuf);
+  return r;
+}
+
+// Receive one UDP datagram into user buffer, optionally returning src ip/port.
+// timeout_ticks: 0 block forever, >0 timeout after ticks, <0 non-blocking.
+uint64
+sys_udprecv(void)
+{
+  int port, maxlen, timeout;
+  uint64 bufaddr, ipout, portout;
+  argint(0, &port);
+  argaddr(1, &bufaddr);
+  argint(2, &maxlen);
+  argaddr(3, &ipout);
+  argaddr(4, &portout);
+  argint(5, &timeout);
+
+  if(maxlen <= 0 || bufaddr == 0)
+    return -1;
+
+  char *kbuf = (char *)kmalloc(maxlen);
+  if(!kbuf)
+    return -1;
+
+  uint8 sip[4] = {0};
+  uint16 sport = 0;
+  int n = net_udp_recv((uint16)port, kbuf, maxlen, sip, &sport, timeout);
+  if(n < 0){
+    kmfree(kbuf);
+    return -1;
+  }
+
+  if(copyout(myproc()->pagetable, bufaddr, kbuf, n) < 0){
+    kmfree(kbuf);
+    return -1;
+  }
+  if(ipout){
+    uint32 sip_be = ((uint32)sip[0] << 24) | ((uint32)sip[1] << 16) |
+                    ((uint32)sip[2] << 8) | (uint32)sip[3];
+    if(copyout(myproc()->pagetable, ipout, (char *)&sip_be, sizeof(sip_be)) < 0){
+      kmfree(kbuf);
+      return -1;
+    }
+  }
+  if(portout){
+    if(copyout(myproc()->pagetable, portout, (char *)&sport, sizeof(sport)) < 0){
+      kmfree(kbuf);
+      return -1;
+    }
+  }
+
+  kmfree(kbuf);
+  return n;
+}
+
+// TCP syscalls
+uint64
+sys_tcpconnect(void)
+{
+  int iparg, dport, sport;
+  argint(0, &iparg);
+  argint(1, &dport);
+  argint(2, &sport);
+  uint8 dst[4];
+  dst[0] = (iparg >> 24) & 0xff;
+  dst[1] = (iparg >> 16) & 0xff;
+  dst[2] = (iparg >> 8) & 0xff;
+  dst[3] = iparg & 0xff;
+  return net_tcp_connect(dst, (uint16)dport, (uint16)sport);
+}
+
+uint64
+sys_tcpsend(void)
+{
+  int cid, len;
+  uint64 bufaddr;
+  argint(0, &cid);
+  argaddr(1, &bufaddr);
+  argint(2, &len);
+  if(len < 0 || len > TCP_MAX_PAYLOAD)
+    return -1;
+  char *kbuf = 0;
+  if(len > 0){
+    kbuf = (char *)kmalloc(len);
+    if(!kbuf)
+      return -1;
+    if(copyin(myproc()->pagetable, kbuf, bufaddr, len) < 0){
+      kmfree(kbuf);
+      return -1;
+    }
+  }
+  int r = net_tcp_send(cid, kbuf, len);
+  if(kbuf)
+    kmfree(kbuf);
+  return r;
+}
+
+uint64
+sys_tcprecv(void)
+{
+  int cid, maxlen, timeout;
+  uint64 bufaddr;
+  argint(0, &cid);
+  argaddr(1, &bufaddr);
+  argint(2, &maxlen);
+  argint(3, &timeout);
+  if(maxlen <= 0 || bufaddr == 0)
+    return -1;
+  char *kbuf = (char *)kmalloc(maxlen);
+  if(!kbuf)
+    return -1;
+  int n = net_tcp_recv(cid, kbuf, maxlen, timeout);
+  if(n < 0){
+    kmfree(kbuf);
+    return -1;
+  }
+  if(copyout(myproc()->pagetable, bufaddr, kbuf, n) < 0){
+    kmfree(kbuf);
+    return -1;
+  }
+  kmfree(kbuf);
+  return n;
+}
+
+uint64
+sys_tcpclose(void)
+{
+  int cid;
+  argint(0, &cid);
+  return net_tcp_close(cid);
 }

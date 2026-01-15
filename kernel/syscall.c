@@ -114,6 +114,13 @@ extern uint64 sys_pcreclaim(void);
 extern uint64 sys_futex(void);
 extern uint64 sys_schedctl(void);
 extern uint64 sys_vmmapinfo(void);
+extern uint64 sys_netping(void);
+extern uint64 sys_udpsend(void);
+extern uint64 sys_udprecv(void);
+extern uint64 sys_tcpconnect(void);
+extern uint64 sys_tcpsend(void);
+extern uint64 sys_tcprecv(void);
+extern uint64 sys_tcpclose(void);
 // new thread syscalls
 extern uint64 sys_clone(void);
 extern uint64 sys_join(void);
@@ -159,6 +166,13 @@ static uint64 (*syscalls[])(void) = {
 [SYS_pcreclaim]   sys_pcreclaim,
 [SYS_schedctl]    sys_schedctl,
 [SYS_vmmapinfo]   sys_vmmapinfo,
+[SYS_netping]     sys_netping,
+[SYS_udpsend]     sys_udpsend,
+[SYS_udprecv]     sys_udprecv,
+[SYS_tcpconnect]  sys_tcpconnect,
+[SYS_tcpsend]     sys_tcpsend,
+[SYS_tcprecv]     sys_tcprecv,
+[SYS_tcpclose]    sys_tcpclose,
 };
 
 void

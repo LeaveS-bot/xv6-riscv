@@ -7,7 +7,7 @@
 // https://docs.oasis-open.org/virtio/virtio/v1.1/virtio-v1.1.pdf
 //
 
-// virtio mmio control registers, mapped starting at 0x10001000.
+// virtio mmio control registers, mapped starting at 0x10001000 (and subsequent slots).
 // from qemu virtio_mmio.h
 #define VIRTIO_MMIO_MAGIC_VALUE		0x000 // 0x74726976
 #define VIRTIO_MMIO_VERSION		0x004 // version; should be 2
@@ -29,12 +29,17 @@
 #define VIRTIO_MMIO_DRIVER_DESC_HIGH	0x094
 #define VIRTIO_MMIO_DEVICE_DESC_LOW	0x0a0 // physical address for used ring, write-only
 #define VIRTIO_MMIO_DEVICE_DESC_HIGH	0x0a4
+#define VIRTIO_MMIO_CONFIG           0x100 // beginning of device-specific configuration
 
 // status register bits, from qemu virtio_config.h
 #define VIRTIO_CONFIG_S_ACKNOWLEDGE	1
 #define VIRTIO_CONFIG_S_DRIVER		2
 #define VIRTIO_CONFIG_S_DRIVER_OK	4
 #define VIRTIO_CONFIG_S_FEATURES_OK	8
+
+// device ids
+#define VIRTIO_ID_NET 1
+#define VIRTIO_ID_BLOCK 2
 
 // device feature bits
 #define VIRTIO_BLK_F_RO              5	/* Disk is read-only */
@@ -44,6 +49,16 @@
 #define VIRTIO_F_ANY_LAYOUT         27
 #define VIRTIO_RING_F_INDIRECT_DESC 28
 #define VIRTIO_RING_F_EVENT_IDX     29
+
+// virtio-net feature bits (subset we care about)
+#define VIRTIO_NET_F_CSUM            0
+#define VIRTIO_NET_F_GUEST_CSUM      1
+#define VIRTIO_NET_F_MAC             5
+#define VIRTIO_NET_F_GSO             6
+#define VIRTIO_NET_F_MRG_RXBUF       15
+#define VIRTIO_NET_F_STATUS          16
+#define VIRTIO_NET_F_CTRL_VQ         17
+#define VIRTIO_NET_F_MQ              22
 
 // this many virtio descriptors.
 // must be a power of two.
@@ -94,3 +109,21 @@ struct virtio_blk_req {
   uint32 reserved;
   uint64 sector;
 };
+
+// virtio-net header (minimal, no MRG_RXBUF)
+struct virtio_net_hdr {
+  uint8 flags;
+  uint8 gso_type;
+  uint16 hdr_len;
+  uint16 gso_size;
+  uint16 csum_start;
+  uint16 csum_offset;
+} __attribute__((packed));
+#define VIRTIO_NET_HDR_LEN 10
+
+struct virtio_net_config {
+  uint8 mac[6];
+  uint16 status;
+  uint16 max_virtqueue_pairs;
+  uint16 mtu;
+} __attribute__((packed));

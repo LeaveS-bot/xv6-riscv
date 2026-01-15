@@ -38,3 +38,10 @@
 #define SYS_pcreclaim 35 // 手动回收页面缓存
 #define SYS_schedctl 36  // 运行时调度策略切换
 #define SYS_vmmapinfo 37 // 虚拟地址映射信息（调试/实验）
+#define SYS_netping 38   // 简易 ICMP ping
+#define SYS_udpsend 39   // UDP 发送
+#define SYS_udprecv 40   // UDP 接收
+#define SYS_tcpconnect 41 // TCP 连接 (主动)
+#define SYS_tcpsend    42 // TCP 发送
+#define SYS_tcprecv    43 // TCP 接收
+#define SYS_tcpclose   44 // TCP 关闭

@@ -47,6 +47,13 @@ int pcstat(struct meminfo *mi);
 int pcreclaim(int n);
 int schedctl(int pol);
 int vmmapinfo(void *va, struct vmmapinfo *out);
+int netping(uint32 ip);
+int udpsend(uint32 ip, uint16 dport, uint16 sport, const void *buf, int len);
+int udprecv(uint16 port, void *buf, int maxlen, uint32 *src_ip, uint16 *src_port, int timeout_ticks);
+int tcpconnect(uint32 ip, uint16 dport, uint16 sport);
+int tcpsend(int cid, const void *buf, int len);
+int tcprecv(int cid, void *buf, int maxlen, int timeout_ticks);
+int tcpclose(int cid);
 
 // 调度策略参数（与内核保持一致）
 #define SCHED_MLFQ 0

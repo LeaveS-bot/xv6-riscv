@@ -2,6 +2,7 @@ struct buf;
 struct context;
 struct file;
 struct inode;
+struct mbuf;
 struct pipe;
 struct proc;
 struct spinlock;
@@ -166,6 +167,25 @@ void            uartintr(void);
 void            uartwrite(char [], int);
 void            uartputc_sync(int);
 int             uartgetc(void);
+
+// net.c / virtio_net.c
+void            net_init(void);
+int             net_tx(struct mbuf *m);
+void            net_rx(struct mbuf *m);
+const uint8 *   net_mac(void);
+const uint8 *   net_ip(void);
+void            net_set_hwaddr(const uint8 mac[6]);
+int             net_send_ping(const uint8 ip[4]);
+int             net_udp_send(const uint8 dst_ip[4], uint16 sport, uint16 dport, const char *payload, int len);
+int             net_udp_recv(uint16 port, char *buf, int maxlen, uint8 src_ip[4], uint16 *src_port, int timeout_ticks);
+int             net_tcp_connect(const uint8 dst_ip[4], uint16 dport, uint16 sport);
+int             net_tcp_send(int cid, const char *buf, int len);
+int             net_tcp_recv(int cid, char *buf, int maxlen, int timeout_ticks);
+int             net_tcp_close(int cid);
+void            virtio_net_init(uint8 mac_out[6]);
+int             virtio_net_send(struct mbuf *m);
+void            virtio_net_intr(void);
+void            virtio_net_poll(void);
 
 // vm.c
 void            kvminit(void);

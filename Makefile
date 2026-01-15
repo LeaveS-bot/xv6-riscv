@@ -34,6 +34,8 @@ OBJS = \
   $K/kernelvec.o \
   $K/plic.o \
   $K/virtio_disk.o \
+  $K/net.o \
+  $K/virtio_net.o \
   $K/clone.o \
   $K/futex.o \
   $K/cow.o
@@ -184,6 +186,9 @@ UPROGS=\
 	$U/_cow_fig32\
 	$U/_lazy_fig33\
 	$U/_sched_demo\
+	$U/_ping\
+	$U/_udp\
+	$U/_tcp\
 	$U/_vfsrd\
 	$U/_fat32_check\
 	$U/_cow_exp9_1\
@@ -209,13 +214,16 @@ fs_fat32.img: mkfat32/mkfat32 $(UPROGS)
 		user/_echo:echo \
 		user/_cat:cat \
 		user/_rm:rm \
-		user/_meminfo:meminfo \
-		user/_pctool:pctool \
-		user/_lazy_fig33:lazy_fig33 \
-		user/_sched_demo:sched_demo \
-		user/_vfsrd:vfsrd \
-		user/_fat32_check:fat32_check \
-		fat32.tag:fat32.tag
+	user/_meminfo:meminfo \
+	user/_pctool:pctool \
+	user/_ping:ping \
+	user/_udp:udp \
+	user/_tcp:tcp \
+	user/_lazy_fig33:lazy_fig33 \
+	user/_sched_demo:sched_demo \
+	user/_vfsrd:vfsrd \
+	user/_fat32_check:fat32_check \
+	fat32.tag:fat32.tag
 
 -include kernel/*.d user/*.d
 
@@ -241,12 +249,16 @@ QEMUOPTS = -machine virt -bios none -kernel $K/kernel -m 128M -smp $(CPUS) -nogr
 QEMUOPTS += -global virtio-mmio.force-legacy=false
 QEMUOPTS += -drive file=fs.img,if=none,format=raw,id=x0
 QEMUOPTS += -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0
+QEMUOPTS += -netdev user,id=net0,net=10.0.2.0/24,dhcpstart=10.0.2.15
+QEMUOPTS += -device virtio-net-device,netdev=net0,mac=52:54:00:12:34:57,bus=virtio-mmio-bus.1
 
 # 史方荣改的：FAT32 镜像启动参数
 QEMUOPTS_F32 = -machine virt -bios none -kernel $K/kernel -m 128M -smp $(CPUS) -nographic
 QEMUOPTS_F32 += -global virtio-mmio.force-legacy=false
 QEMUOPTS_F32 += -drive file=fs_fat32.img,if=none,format=raw,id=x0
 QEMUOPTS_F32 += -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0
+QEMUOPTS_F32 += -netdev user,id=net0,net=10.0.2.0/24,dhcpstart=10.0.2.15
+QEMUOPTS_F32 += -device virtio-net-device,netdev=net0,mac=52:54:00:12:34:57,bus=virtio-mmio-bus.1
 
 qemu: check-qemu-version $K/kernel fs.img
 	$(QEMU) $(QEMUOPTS)

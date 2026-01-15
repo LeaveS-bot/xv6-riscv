@@ -255,4 +255,12 @@
 - 增加更多自测：FAT32 LFN/截断/删除一致性测试、内存分配压力测试、回收正确性测试。
 - 丰富 `meminfo/pcstat` 输出（命中率、回收原因、回收列表等），并提供可配置开关。
 
+---
 
+## 网络子系统近期优化总结
+
+- 修改文件：`kernel/net.c`/`net.h`/`virtio_net.c`/`defs.h`/`syscall.h`/`syscall.c`/`sysproc.c`，`user/user.h`/`user/usys.pl`，`Makefile`。新建文件：`user/udp.c`、`user/tcp.c`。
+- 目的与修复：修正 IP/ICMP 校验和端序、自动填充以太网最小帧长度、virtio-net 特性协商修正（避免设备拒绝），确保 ping/ARP 正常收发。
+- 新增功能：实现 UDP 协议栈（校验和、端口队列、多端口收发、阻塞/超时接口）及对应 syscalls 与 `udp` 用户态工具；实现最小版 TCP 主动连接/收发/关闭（无重传/乱序处理），提供 syscalls 及 `tcp` 用户态工具。
+- 驱动增强：virtio-net 发送/接收循环增加日志开关，MMIO 配置支持第二个 virtio 网卡 (`VIRTIO1`)，`net_tx` 自动做帧 padding。
+- 构建集成：`Makefile` 将新用户程序打包进 FAT32 镜像，方便在 guest 内直接验证 UDP/TCP。 
